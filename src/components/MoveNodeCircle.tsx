@@ -4,6 +4,7 @@
 // 幅は固定し、高さは技名の行数（最大2行）に応じて伸縮させることで、
 // 円形だった頃より縦のスペースを取らないようにしている。
 
+import type { CSSProperties } from 'react';
 import type { MoveNode } from '../types';
 import {
   resolveNodeVisualStyle,
@@ -13,6 +14,90 @@ import {
 import { NODE_DEFAULT_HEIGHT, isTutorialNode, nodeWidthFor } from '../utils/nodeSizing';
 import { applyManualLineBreaks, resolveDisplayLabel } from '../utils/textDisplay';
 import { useDragOverZone, useIsDragSource } from '../utils/nodeDragController';
+
+/**
+ * コンボ終了・端限定・位置限定を示す「角の折り目（ドッグイヤー）」。ノード右上の角を
+ * 折ったような三角形の上に、1文字だけ乗せる。「形＝コーナーフォールド、色＋文字＝意味」
+ * という1つの視覚言語に統一し、枠線色・本体色という既存の2チャンネルと混同しないようにする
+ * （2026-10-04ユーザー指摘：枠線・本体色・下線の3つの色を見比べさせるのは直感的でない。
+ * 右上の色と文字だけ見れば初見でも判別できるようにしたい。これで対応しきれないものは、
+ * これまで通り状況限＝紫の本体色で表す）。折り目は必ずノードの角丸の内側に収まる大きさ・
+ * 位置にし、はみ出さない（2026-10-07ユーザー指摘：回転させた帯だとノードの高さを超えて
+ * はみ出し、技名を貫通して見えてしまっていたため、border三角形＋overflow:hiddenの
+ * クリップに戻した）。
+ * 端限定と位置限定は同時に起こらない前提（countCornerFolds参照）なので、最大でも
+ * コンボ終了＋どちらか一方の2つまで。複数ある時は優先度順（コンボ終了 > 端限定/位置限定）に
+ * 角の先端に近い側から、少しずつ内側へずらして重ねる（2026-10-07ユーザー要望：1つだけ選んで
+ * 隠すのではなく、優先度の高い順に全部見えるようにしたい）。技名と重ならないよう、
+ * 登録した個数ぶんノード幅を広げる（nodeSizing.tsのCORNER_FOLD_EXTRA_WIDTH_PER_BADGE参照）
+ */
+type CornerFold = { letter: string; color: string; title: string };
+
+function resolveCornerFolds(visual: ReturnType<typeof resolveNodeVisualStyle>): CornerFold[] {
+  const folds: CornerFold[] = [];
+  if (visual.hasComboEnd) {
+    folds.push({
+      letter: '終',
+      color: 'var(--node-combo-end-badge)',
+      title: 'コンボ終了（ここで1本のコンボが終わり、以降は別のコンボとして計算されます）',
+    });
+  }
+  if (visual.hasCornerLimited) {
+    folds.push({
+      letter: '端',
+      color: 'var(--node-corner-limited-badge)',
+      title: '端限定（画面端でないと繋がらないコンボ）',
+    });
+  } else if (visual.positionLimitedNote !== null) {
+    folds.push({
+      letter: '所',
+      color: 'var(--node-position-limited-badge)',
+      title: visual.positionLimitedNote || '位置限定（端以外）',
+    });
+  }
+  return folds;
+}
+
+// 折り目三角形の一辺の長さ。indexが増えるごとに斜め内側へずらして重ねる
+// （index0が角の先端＝最優先、index1はその内側）。
+// 三角形16px・文字7pxだと画数の多い漢字（「終」等）が潰れて読めなかったため、
+// 三角形20px・文字9pxへ拡大→縁取りで視認性を上げてきたが、木全体を見た時に初見では
+// まだ気付きにくいとの指摘を受け、26px・文字12pxへさらに拡大した（2026-10-07ユーザー指摘：
+// 登録すればどうせノード幅が広がるのだから、ドッグイヤーと文字も思い切って大きくしてよい）
+const CORNER_FOLD_SIZE = 26;
+const CORNER_FOLD_STEP = 16;
+
+function cornerFoldTriangleStyle(fold: CornerFold, index: number): CSSProperties {
+  return {
+    position: 'absolute',
+    top: index * CORNER_FOLD_STEP,
+    right: index * CORNER_FOLD_STEP,
+    width: 0,
+    height: 0,
+    borderStyle: 'solid',
+    borderWidth: `0 ${CORNER_FOLD_SIZE}px ${CORNER_FOLD_SIZE}px 0`,
+    borderColor: `transparent ${fold.color} transparent transparent`,
+  };
+}
+
+function cornerFoldLabelStyle(index: number): CSSProperties {
+  return {
+    position: 'absolute',
+    top: index * CORNER_FOLD_STEP + 4,
+    right: index * CORNER_FOLD_STEP + 3,
+    fontSize: 12,
+    fontWeight: 900,
+    lineHeight: 1,
+    color: 'var(--node-fold-text)',
+    // 折り目の色（赤/青/紫）によって文字の読みやすさが変わってしまっていたため、縁取り
+    // （中身と反対の明るさ）を付けて、どの色の折り目でもはっきり見えるようにする
+    // （2026-10-07ユーザー指摘）。paintOrderで縁取りを先に描き、中身の文字を上に重ねることで
+    // 縁取りが中身を侵食して細い画数が潰れるのを防ぐ。文字サイズの拡大（9px→12px）に
+    // 合わせて縁取りも太くした（2026-10-07ユーザー指摘）
+    WebkitTextStroke: '1.6px var(--node-fold-text-outline)',
+    paintOrder: 'stroke fill',
+  };
+}
 
 type Props = {
   node: MoveNode;
@@ -66,6 +151,7 @@ export function MoveNodeCircle({
 }: Props) {
   const isLeaf = node.children.length === 0;
   const visual = resolveNodeVisualStyle(node.moveName, node.attributes);
+  const cornerFolds = resolveCornerFolds(visual);
 
   const displayLabel = resolveDisplayLabel(node);
 
@@ -187,36 +273,53 @@ export function MoveNodeCircle({
         </button>
       )}
 
-      {/* ディレイ・コンボ終了は、チェックを入れたこと自体が見た目でも分かるよう
-          小さなバッジで示す（2026-09-30ユーザー要望）。両方並ぶ場合に重ならないよう
-          1つの行にまとめる。ディレイ＝丸・ピンク、コンボ終了＝角・赤で形と色の両方を
-          変え、小さいサイズでも見分けやすくしている */}
-      {(visual.hasDelay || visual.hasComboEnd) && (
-        <div style={{ position: 'absolute', top: -2, right: -2, display: 'flex', gap: 3 }}>
-          {visual.hasDelay && (
-            <span
-              title={node.specialNote || 'ディレイ'}
-              style={{
-                width: 11,
-                height: 11,
-                borderRadius: '50%',
-                background: 'var(--node-delay-badge)',
-                border: '1.5px solid var(--bg-surface)',
-              }}
-            />
-          )}
-          {visual.hasComboEnd && (
-            <span
-              title="コンボ終了（ここで1本のコンボが終わり、以降は別のコンボとして計算されます）"
-              style={{
-                width: 11,
-                height: 11,
-                borderRadius: 3,
-                background: 'var(--node-combo-end-badge)',
-                border: '1.5px solid var(--bg-surface)',
-              }}
-            />
-          )}
+      {/* ディレイは右上の角の折り目と重ならないよう左上の丸バッジのまま据え置く
+          （2026-09-30ユーザー要望） */}
+      {visual.hasDelay && (
+        <span
+          title={node.specialNote || 'ディレイ'}
+          style={{
+            position: 'absolute',
+            top: -5,
+            left: -5,
+            width: 11,
+            height: 11,
+            borderRadius: '50%',
+            background: 'var(--node-delay-badge)',
+            border: '1.5px solid var(--bg-surface)',
+          }}
+        />
+      )}
+
+      {/* コンボ終了・端限定・位置限定は、ノード右上の角を折ったような三角形（ドッグイヤー）＋
+          1文字で示す。overflow:hiddenな内側のラップでノードの角丸に沿って三角形をクリップし、
+          ノードの外へはみ出さないようにする（このノード自身のdivにoverflow:hiddenを付けると、
+          左右下に外側へはみ出して配置している他のバッジ・ボタンまで切り取られてしまうため、
+          専用のラップを重ねて対処する）。複数ある時は優先度の高い順（配列の先頭＝コンボ終了が
+          最優先）に角の先端へ近い側から、少しずつ内側へずらして重ねる。技名と重ならないよう、
+          個数ぶんノード幅を広げている（nodeWidthForのCORNER_FOLD_EXTRA_WIDTH_PER_BADGE参照） */}
+      {cornerFolds.length > 0 && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            borderRadius: 'inherit',
+            overflow: 'hidden',
+            pointerEvents: 'none',
+          }}
+        >
+          {/* 三角形は優先度が高いもの(index0)ほど後から描画し、重なった部分でも上に乗って
+              隠れないようにする（DOM順で後のほうが上に表示されるため、配列を逆順にする） */}
+          {cornerFolds
+            .map((fold, index) => (
+              <span key={`${fold.letter}-tri`} title={fold.title} style={cornerFoldTriangleStyle(fold, index)} />
+            ))
+            .reverse()}
+          {cornerFolds.map((fold, index) => (
+            <span key={`${fold.letter}-label`} title={fold.title} style={cornerFoldLabelStyle(index)}>
+              {fold.letter}
+            </span>
+          ))}
         </div>
       )}
 

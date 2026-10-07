@@ -97,9 +97,16 @@ export type NodeAttributeType =
   | 'hit'              // ヒット
   | 'guard'            // ガード
   | 'whiff'            // 空振り
-  | 'situational'      // 状況限（本体色グループのクイック切替用。キャラ限定/位置限定でも同じ本体色になる）
+  | 'situational'      // 状況限（本体色グループのクイック切替用。キャラ限定でも同じ本体色になる）
   | 'characterLimited' // キャラ限定
-  | 'positionLimited'  // 位置限定
+  // 画面端でないと繋がらないコンボ。位置限定の中でも圧倒的に登録数が多いため、2026-10-04の
+  // ユーザー指摘を受けて「状況限（situational）」の一要素から独立させた専用の属性にした。
+  // 本体色グループには含めず、ノード隅の専用バッジ（端限定＝「端」の文字）で示す
+  // （詳細はsrc/utils/nodeVisualStyle.ts参照）
+  | 'cornerLimited'    // 端限定
+  // 端限定以外の位置限定（例:「画面中央限定」）。cornerLimitedと区別できるよう、どんな位置かを
+  // NodeAttribute.noteに自由記述する。本体色グループには含めず、専用バッジ（「所」の文字）で示す
+  | 'positionLimited'  // 位置限定（端以外）
   | 'counter'          // カウンター(CH)
   | 'punishCounter'    // パニッシュカウンター(PC)
   | 'rush'             // ラッシュ

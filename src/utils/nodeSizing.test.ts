@@ -1,7 +1,7 @@
 // src/utils/nodeSizing.test.ts
 
 import { describe, expect, it } from 'vitest';
-import { nodeWidthFor, NODE_WIDTH } from './nodeSizing';
+import { nodeWidthFor, NODE_WIDTH, CORNER_FOLD_EXTRA_WIDTH_PER_BADGE } from './nodeSizing';
 import type { MoveNode } from '../types';
 
 function makeNode(overrides: Partial<MoveNode> = {}): MoveNode {
@@ -55,5 +55,29 @@ describe('nodeWidthFor', () => {
     const normal = nodeWidthFor(makeNode({ id: 'n', moveName: '弱P' }));
     const tutorial = nodeWidthFor(makeNode({ id: 'tut-node-1', moveName: '弱P' }));
     expect(tutorial).toBeGreaterThan(normal);
+  });
+
+  it('角のリボン（コンボ終了・端限定・位置限定）が付くノードは、技名と重ならないよう個数ぶん幅が広がる（2026-10-07ユーザー要望）', () => {
+    const none = nodeWidthFor(makeNode({ moveName: '弱P' }));
+    const oneFold = nodeWidthFor(makeNode({ moveName: '弱P', attributes: [{ type: 'comboEnd' }] }));
+    const twoFolds = nodeWidthFor(
+      makeNode({ moveName: '弱P', attributes: [{ type: 'comboEnd' }, { type: 'cornerLimited' }] }),
+    );
+    expect(oneFold).toBe(none + CORNER_FOLD_EXTRA_WIDTH_PER_BADGE);
+    expect(twoFolds).toBe(none + CORNER_FOLD_EXTRA_WIDTH_PER_BADGE * 2);
+  });
+
+  it('端限定と位置限定は同時に起こらない前提のため、両方登録されていてもリボン1本ぶんの幅しか広げない', () => {
+    const both = nodeWidthFor(
+      makeNode({
+        moveName: '弱P',
+        attributes: [
+          { type: 'cornerLimited' },
+          { type: 'positionLimited', note: '画面中央限定' },
+        ],
+      }),
+    );
+    const none = nodeWidthFor(makeNode({ moveName: '弱P' }));
+    expect(both).toBe(none + CORNER_FOLD_EXTRA_WIDTH_PER_BADGE);
   });
 });

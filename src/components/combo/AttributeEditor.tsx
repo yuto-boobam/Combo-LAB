@@ -98,6 +98,23 @@ export function AttributeEditor({
     onChange(enabled ? [...without, { type, hitOrGuard }] : without);
   };
 
+  // 「位置限定（端以外）」。端限定(cornerLimited)と違い、どんな位置かが技ごとに違うため
+  // 自由記述のnoteを伴う（壁やられ・スタンと同じ「チェックのON/OFFに発生条件を伴う」考え方）。
+  // チェックを外すとnoteも一緒に消える
+  const positionLimitedAttr = value.find(
+    (attribute): attribute is Extract<NodeAttribute, { type: 'positionLimited' }> =>
+      attribute.type === 'positionLimited',
+  );
+  const togglePositionLimited = (enabled: boolean) => {
+    const without = value.filter((attribute) => attribute.type !== 'positionLimited');
+    onChange(enabled ? [...without, { type: 'positionLimited', note: '' }] : without);
+  };
+  const setPositionLimitedNote = (note: string) => {
+    onChange(
+      value.map((attribute) => (attribute.type === 'positionLimited' ? { ...attribute, note } : attribute)),
+    );
+  };
+
   const setExclusiveGroup = (
     group: { type: SimpleAttributeType; label: string }[],
     nextType: SimpleAttributeType | null,
@@ -163,6 +180,41 @@ export function AttributeEditor({
           />
           ディレイ
         </label>
+
+        {/* 端限定(cornerLimited)は登録数が非常に多いため、状況限とは別の専用チェックボックスに
+            した（2026-10-04ユーザー要望）。木のノード上は専用バッジ（「端」の文字）で示す */}
+        <label style={styles.checkboxRow}>
+          <input
+            type="checkbox"
+            checked={has('cornerLimited')}
+            disabled={readOnly}
+            onChange={() => toggleIndependent('cornerLimited')}
+          />
+          端限定
+        </label>
+
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <label style={styles.checkboxRow}>
+            <input
+              type="checkbox"
+              checked={Boolean(positionLimitedAttr)}
+              disabled={readOnly}
+              onChange={() => togglePositionLimited(!positionLimitedAttr)}
+            />
+            位置限定（端以外）
+          </label>
+          {positionLimitedAttr && (
+            <input
+              type="text"
+              className="input-field"
+              style={styles.positionNoteInput}
+              placeholder="例: 画面中央限定"
+              value={positionLimitedAttr.note}
+              readOnly={readOnly}
+              onChange={(event) => setPositionLimitedNote(event.target.value)}
+            />
+          )}
+        </div>
 
         {isImpactMove ? (
           <>
@@ -356,5 +408,10 @@ const styles: Record<string, CSSProperties> = {
     padding: '8px 10px',
     resize: 'vertical',
     fontFamily: 'inherit',
+  },
+  positionNoteInput: {
+    fontSize: 12,
+    padding: '6px 10px',
+    width: 160,
   },
 };

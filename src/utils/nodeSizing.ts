@@ -5,6 +5,7 @@
 
 import type { MoveNode } from '../types';
 import { applyManualLineBreaks, resolveDisplayLabel } from './textDisplay';
+import { countCornerFolds } from './nodeVisualStyle';
 
 // ノード幅の基本値（最小値）。以前は「一番長い技名でも改行させない」方針で
 // 72→88→68→76→92→100pxと技名が長くなるたびに広げ続けていたが、それでも
@@ -88,6 +89,11 @@ export const NODE_DEFAULT_HEIGHT = 34;
 // （ユーザー確認済み）。ComboTreePage側のcomputeTreeLayoutへ渡すwidthsマップも
 // nodeWidthForで同じ値を使い、レイアウトと実際の見た目がズレないようにする
 export const SPECIAL_NOTE_EXTRA_WIDTH = 20;
+// 角の折り目（ドッグイヤー）1つにつき、技名と重ならないよう少し横に広げる
+// （2026-10-07ユーザー要望：ドッグイヤーが技名にかぶる可能性があるため、登録した時だけ
+// ノードを少し大きくしたい。最大2個（コンボ終了＋端限定/位置限定のどちらか）分まで）。
+// MoveNodeCircle.tsxのCORNER_FOLD_SIZE（三角形の一辺の長さ）と連動させている
+export const CORNER_FOLD_EXTRA_WIDTH_PER_BADGE = 16;
 // 名前付きグループの折りたたみピル(GroupPillNode)専用の幅。技名1つ分より長くなりがちな
 // グループ名が見切れにくいよう、通常ノードより広めにする（2026-08-23ユーザー指定）。
 // 96pxだと9文字目で改行が起きていたため、あと1〜2文字ぶん改行なしで収まるよう
@@ -107,10 +113,11 @@ export function isTutorialNode(node: Pick<MoveNode, 'id'>): boolean {
 export const TUTORIAL_NODE_EXTRA_WIDTH = 60;
 
 export function nodeWidthFor(
-  node: Pick<MoveNode, 'specialNote' | 'id' | 'moveName' | 'displayName'>,
+  node: Pick<MoveNode, 'specialNote' | 'id' | 'moveName' | 'displayName' | 'attributes'>,
 ): number {
   const requiredForLabel = Math.ceil(estimateLabelWidth(resolveDisplayLabel(node))) + NODE_LABEL_PADDING_X;
   const dynamicBase = Math.max(NODE_WIDTH, requiredForLabel);
-  const base = node.specialNote ? dynamicBase + SPECIAL_NOTE_EXTRA_WIDTH : dynamicBase;
+  const withSpecialNote = node.specialNote ? dynamicBase + SPECIAL_NOTE_EXTRA_WIDTH : dynamicBase;
+  const base = withSpecialNote + countCornerFolds(node.attributes) * CORNER_FOLD_EXTRA_WIDTH_PER_BADGE;
   return isTutorialNode(node) ? base + TUTORIAL_NODE_EXTRA_WIDTH : base;
 }
