@@ -78,6 +78,7 @@ export function createInitialCharacterRoster(): Character[] {
     moveList: createDefaultMoveList(),
     comboTrees: [],
     namedComboGroups: [],
+    okizemeTrees: [],
     createdBy: '',
     createdAt: now,
     updatedAt: now,

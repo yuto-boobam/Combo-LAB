@@ -14,6 +14,7 @@ import { GroupPillNode } from '../components/GroupPillNode';
 import { NodeDragGhost } from '../components/NodeDragGhost';
 import { SideDrawerPanel } from '../components/combo/SideDrawerPanel';
 import { ComboRankingList } from '../components/combo/ComboRankingList';
+import { OkizemeTreeView } from '../components/okizeme/OkizemeTreeView';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { hasGuestSeenTutorial } from '../utils/guestTutorialSession';
 import type { ComboTree, MoveNode } from '../types';
@@ -365,6 +366,12 @@ export function ComboTreePage() {
   // （2026-09-15ユーザー指摘：既にコンボがある時までドロワーが自動で開いてしまう不具合）
   const [isDrawerOpen, setIsDrawerOpen] = useState(() => trees.length === 0);
 
+  // ──「コンボ」か「置き攻め」か。キャラクター単位のデータセット切り替え（既存の
+  // treeViewMode「コンボ／グループ／一覧」タブとは別軸で、置き攻めはコンボ木とは
+  // 独立した森(Character.okizemeTrees)を持つため、comboTreesの表示モードではなく
+  // データセットそのものを切り替える。2026-10-09ユーザー要望）
+  const [libraryMode, setLibraryMode] = useState<'combo' | 'okizeme'>('combo');
+
   // ── コンボ/グループ表示モードの切り替え。「グループ」は名前付きグループの
   // 全出現箇所だけを一覧する読み取り中心のビュー（実データはcomboTreesのまま）
   const [treeViewMode, setTreeViewMode] = useState<'combo' | 'group' | 'list'>('combo');
@@ -701,6 +708,61 @@ export function ComboTreePage() {
     );
   }
 
+  // 置き攻めモード: 木の中身（キャンバス・サイドドロワーの編集フォーム）だけをコンボと
+  // 入れ替える。ヘッダーの構成（ズームバー・サイドドロワー開閉ボタン等）やズーム/
+  // ドロワー開閉の状態は、コンボ表示と同じものをそのまま使い回す（2026-10-09ユーザー
+  // 指摘：ヘッダーの一部が別物になってしまっている。サイドドロワーなど基本的な画面は
+  // そのままで、木の中身だけが変わる見た目にしたい）。グループ表示・コピー/グループ化
+  // モード等コンボ専用の複雑な機能には触れないよう、JSX自体は早期returnで分けている
+  if (libraryMode === 'okizeme') {
+    return (
+      <div className="flex flex-col h-full overflow-hidden" style={{ background: 'var(--bg-base)' }}>
+        <Header
+          onLogoClick={goToCharacterSelect}
+          title={`${character.name} の置き攻め — ${character.okizemeTrees.length}本`}
+          character={character}
+          rightSlot={<LibraryModeTabs mode={libraryMode} onChange={setLibraryMode} />}
+          secondRowRightSlot={
+            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <ViewModeTabs mode={treeViewMode} onChange={handleTreeViewModeChange} />
+              <ZoomBar zoom={zoom} onChange={setZoom} />
+              <button
+                type="button"
+                onClick={() => setIsTutorialResetConfirmOpen(true)}
+                title="使い方ガイドをもう一度行う"
+                style={{
+                  height: 28,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  borderRadius: 9,
+                  border: '1px solid var(--accent-green-border)',
+                  background: 'var(--accent-green-bg)',
+                  color: 'var(--accent-green-text)',
+                  padding: '0 9px',
+                  fontSize: 11,
+                  fontWeight: 900,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                📘 チュートリアル
+              </button>
+              <DrawerToggleButton isOpen={isDrawerOpen} onToggle={() => setIsDrawerOpen((open) => !open)} />
+            </div>
+          }
+        />
+        <OkizemeTreeView
+          characterId={character.id}
+          okizemeTrees={character.okizemeTrees}
+          isReadOnly={isReadOnly}
+          zoom={zoom}
+          isDrawerOpen={isDrawerOpen}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col h-full overflow-hidden" style={{ background: 'var(--bg-base)' }}>
       <Header
@@ -713,6 +775,12 @@ export function ComboTreePage() {
               : `${character.name} のコンボ評価一覧`
         }
         character={character}
+        // 「コンボ/置き攻め」の切り替えは、コンボ/グループ/一覧タブの「グループ」を選んだ時だけ
+        // 1行目（パッチノート等と同じ高さ）に現れるようにする。最初から常に出しておく必要は
+        // ない、というユーザー指摘（2026-10-09）を受けての配置
+        rightSlot={
+          treeViewMode === 'group' ? <LibraryModeTabs mode={libraryMode} onChange={setLibraryMode} /> : undefined
+        }
         secondRowRightSlot={
           <div style={{ position: 'relative', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <ViewModeTabs mode={treeViewMode} onChange={handleTreeViewModeChange} />
@@ -1734,6 +1802,65 @@ function ZoomBar({
 // ────────────────────────────────────────────────────────────
 // コンボ/グループ表示モード切り替えタブ
 // ────────────────────────────────────────────────────────────
+
+/** 「コンボ」か「置き攻め」かのデータセット切り替え。見た目はViewModeTabsと揃えている */
+function LibraryModeTabs({
+  mode,
+  onChange,
+}: {
+  mode: 'combo' | 'okizeme';
+  onChange: (mode: 'combo' | 'okizeme') => void;
+}) {
+  return (
+    <div
+      className="flex-shrink-0 flex items-center"
+      style={{
+        height: 32,
+        padding: 3,
+        gap: 2,
+        borderRadius: 11,
+        background: 'rgba(15, 23, 42, 0.85)',
+        border: '1px solid rgba(148, 163, 184, 0.2)',
+      }}
+    >
+      <ViewModeTabButton label="コンボ" active={mode === 'combo'} onClick={() => onChange('combo')} />
+      <ViewModeTabButton label="置き攻め" active={mode === 'okizeme'} onClick={() => onChange('okizeme')} />
+    </div>
+  );
+}
+
+/**
+ * サイドドロワー開閉ボタン。コンボ画面の同等ボタン（チュートリアル誘導と絡んでいる）から
+ * 見た目だけを切り出した汎用版。置き攻めモードのヘッダーで使う
+ * （2026-10-09ユーザー指摘：ヘッダーの一部が別物になってしまっている）
+ */
+function DrawerToggleButton({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      title={isOpen ? 'サイドドロワーを閉じる' : 'サイドドロワーを開く'}
+      style={{
+        flexShrink: 0,
+        width: 30,
+        height: 28,
+        borderRadius: 9,
+        border: 'none',
+        background: 'var(--accent)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        cursor: 'pointer',
+      }}
+    >
+      <svg width="16" height="12" viewBox="0 0 16 12" fill="none" aria-hidden="true">
+        <rect x="0" y="0" width="16" height="2" rx="1" fill="#fff" />
+        <rect x="0" y="5" width="16" height="2" rx="1" fill="#fff" />
+        <rect x="0" y="10" width="16" height="2" rx="1" fill="#fff" />
+      </svg>
+    </button>
+  );
+}
 
 function ViewModeTabs({
   mode,

@@ -496,6 +496,53 @@ export type NamedComboGroup = {
   name: string;
 };
 
+// ── 置き攻め（起き攻め） ──────────────────────────────────────────────────
+
+/**
+ * 置き攻めが実行できる位置。自由記述ではなく4択に固定する
+ * （2026-10-09ユーザー指定：「どこでもできる」「端」「端以外」「キャラ限」のうちどれか）
+ */
+export type OkizemePosition = 'anywhere' | 'corner' | 'nonCorner' | 'characterSpecific';
+
+export const OKIZEME_POSITIONS: OkizemePosition[] = ['anywhere', 'corner', 'nonCorner', 'characterSpecific'];
+
+export const OKIZEME_POSITION_LABELS: Record<OkizemePosition, string> = {
+  anywhere: 'どこでもできる',
+  corner: '端',
+  nonCorner: '端以外',
+  characterSpecific: 'キャラ限',
+};
+
+export type OkizemeStats = {
+  requiredPlusFrame: number | null; // 何フレーム有利な時に行けるか
+  position: OkizemePosition | null;
+  /** 置き攻めの評価（単一項目、5段階）。コンボの評価と違い複数項目は持たない */
+  evaluationRating: Rating5 | null;
+};
+
+/**
+ * 置き攻めの木の1ノード。MoveNodeとは別の型にする（技マスタ由来のmoveName・コンボ専用の
+ * attributes等は持たない。状況・択の名前はlabelへ自由記述する）。
+ * {id, children} を満たすため、src/lib/tree の木構造エンジン（レイアウト計算・ドラッグ操作・
+ * コネクタ描画・展開アニメーション）はMoveNodeと同じ実装をジェネリックに再利用できる
+ */
+export type OkizemeNode = {
+  id: string;
+  label: string; // 状況・択の名前（例:「投げ」「中足払い重ね」）。自由記述
+  specialNote: string;
+  stats: OkizemeStats;
+  createdBy: string;
+  createdAt: string;
+  children: OkizemeNode[];
+};
+
+/** 1本の置き攻め木（森の中の1本。Character.okizemeTreesの要素） */
+export type OkizemeTree = {
+  id: string;
+  label: string; // 「後ろ投げ」のような木の名前
+  root: OkizemeNode;
+};
+
 export type Character = {
   id: string;
   name: string;
@@ -504,6 +551,10 @@ export type Character = {
   moveList: MoveDefinition[];
   comboTrees: ComboTree[];
   namedComboGroups: NamedComboGroup[];
+  // キャラクター横断で共有する置き攻めライブラリ（コンボ木とは独立した森）。
+  // 2026-10-09ユーザー要望：コンボごとに置き攻めを再登録せずに済むよう、置き攻めだけを
+  // まとめて登録し、各コンボの末端ノードからは選択するだけにしたい
+  okizemeTrees: OkizemeTree[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;

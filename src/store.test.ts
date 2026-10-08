@@ -1434,3 +1434,112 @@ describe('moveNode（兄弟内での入れ替え。SideDrawerPanelの「上/下�
     expect(root.children.map((c) => c.id)).toEqual(['b', 'a']);
   });
 });
+
+describe('置き攻め木（okizemeTrees）CRUD', () => {
+  beforeEach(() => {
+    useAppStore.setState({ characters: createInitialCharacterRoster() });
+  });
+
+  it('createOkizemeTreeで木が作られ、ルートノードはlabel・既定のstatsを持つ', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const treeId = useAppStore.getState().createOkizemeTree(characterId, '後ろ投げ');
+
+    const tree = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!;
+    expect(tree.label).toBe('後ろ投げ');
+    expect(tree.root.label).toBe('後ろ投げ');
+    expect(tree.root.stats).toEqual({ requiredPlusFrame: null, position: null, evaluationRating: null });
+    expect(tree.root.children).toEqual([]);
+  });
+
+  it('空白だけのラベルは「無題の木」にフォールバックする', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const treeId = useAppStore.getState().createOkizemeTree(characterId, '   ');
+    const tree = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!;
+    expect(tree.label).toBe('無題の木');
+  });
+
+  it('addOkizemeChildNodeで子ノードが追加され、deleteOkizemeNodeで子孫ごと削除される', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const treeId = useAppStore.getState().createOkizemeTree(characterId, '後ろ投げ');
+    const rootId = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root.id;
+
+    const childId = useAppStore.getState().addOkizemeChildNode(characterId, treeId, rootId, '投げ');
+    const grandchildId = useAppStore
+      .getState()
+      .addOkizemeChildNode(characterId, treeId, childId, '中足払い重ね');
+
+    let root = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root;
+    expect(root.children).toHaveLength(1);
+    expect(root.children[0].id).toBe(childId);
+    expect(root.children[0].children[0].id).toBe(grandchildId);
+
+    useAppStore.getState().deleteOkizemeNode(characterId, treeId, childId);
+    root = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root;
+    expect(root.children).toEqual([]); // 子孫(grandchild)も一緒に消える
+  });
+
+  it('updateOkizemeNodeStatsでフレーム・位置・評価をまとめて更新できる', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const treeId = useAppStore.getState().createOkizemeTree(characterId, '後ろ投げ');
+    const rootId = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root.id;
+
+    useAppStore.getState().updateOkizemeNodeStats(characterId, treeId, rootId, {
+      requiredPlusFrame: 5,
+      position: 'corner',
+      evaluationRating: 4,
+    });
+
+    const root = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root;
+    expect(root.stats).toEqual({ requiredPlusFrame: 5, position: 'corner', evaluationRating: 4 });
+  });
+
+  it('updateOkizemeNodeLabel/updateOkizemeNodeSpecialNoteでラベル・メモを更新できる', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const treeId = useAppStore.getState().createOkizemeTree(characterId, '後ろ投げ');
+    const rootId = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root.id;
+
+    useAppStore.getState().updateOkizemeNodeLabel(characterId, treeId, rootId, '前投げ');
+    useAppStore.getState().updateOkizemeNodeSpecialNote(characterId, treeId, rootId, '画面端限定');
+
+    const root = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root;
+    expect(root.label).toBe('前投げ');
+    expect(root.specialNote).toBe('画面端限定');
+  });
+
+  it('moveOkizemeTreeで木の並び順を入れ替えられる', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const treeAId = useAppStore.getState().createOkizemeTree(characterId, '木A');
+    const treeBId = useAppStore.getState().createOkizemeTree(characterId, '木B');
+
+    useAppStore.getState().moveOkizemeTree(characterId, treeBId, 'up');
+
+    const trees = getCharacter(characterId).okizemeTrees;
+    expect(trees.map((t) => t.id)).toEqual([treeBId, treeAId]);
+  });
+
+  it('deleteOkizemeTreeで木が削除され、選択中ノードがその木に属していれば選択解除される', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const treeId = useAppStore.getState().createOkizemeTree(characterId, '後ろ投げ');
+    const rootId = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root.id;
+
+    useAppStore.getState().selectNode(rootId);
+    useAppStore.getState().deleteOkizemeTree(characterId, treeId);
+
+    expect(getCharacter(characterId).okizemeTrees).toEqual([]);
+    expect(useAppStore.getState().selectedNodeId).toBeNull();
+  });
+
+  it('migrateLegacyCharacter: okizemeTreesが無い旧データでも空配列に補われる（クラッシュしない）', () => {
+    const legacy = {
+      id: 'c1',
+      name: 'テスト',
+      moveList: [],
+      comboTrees: [],
+      namedComboGroups: [],
+      // okizemeTrees自体が欠けている旧データを模す
+    } as unknown as Parameters<typeof migrateLegacyCharacter>[0];
+
+    const migrated = migrateLegacyCharacter(legacy);
+    expect(migrated.okizemeTrees).toEqual([]);
+  });
+});

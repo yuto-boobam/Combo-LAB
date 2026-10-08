@@ -45,6 +45,10 @@ for (const mod of Object.values(sourceModules)) {
   }
 }
 
-export const SHOWCASE_CHARACTERS: Character[] = createInitialCharacterRoster().map(
-  (base) => latestById.get(base.id) ?? base,
-);
+export const SHOWCASE_CHARACTERS: Character[] = createInitialCharacterRoster().map((base) => {
+  const loaded = latestById.get(base.id);
+  if (!loaded) return base;
+  // この機能の実装前にエクスポートされたショーケースJSONにはokizemeTreesが無いため、
+  // migrateLegacyCharacterを通さないこの読み込み経路でも落ちないよう補う
+  return { ...loaded, okizemeTrees: Array.isArray(loaded.okizemeTrees) ? loaded.okizemeTrees : [] };
+});

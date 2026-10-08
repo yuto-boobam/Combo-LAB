@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { User } from '@supabase/supabase-js';
-import { CANCEL_TYPES } from './types';
+import { CANCEL_TYPES, OKIZEME_POSITIONS } from './types';
 import type {
   CancelType,
   Character,
@@ -19,6 +19,11 @@ import type {
   MoveStrength,
   NamedComboGroup,
   NodeAttribute,
+  OkizemeNode,
+  OkizemePosition,
+  OkizemeStats,
+  OkizemeTree,
+  Rating5,
   SpecialMoveStrengthMode,
 } from './types';
 import { supabase } from './utils/supabaseClient';
@@ -70,6 +75,10 @@ export function migrateLegacyCharacter(character: Character): Character {
     comboTrees: character.comboTrees
       .map((tree) => normalizeComboTree(tree))
       .filter((tree): tree is ComboTree => tree !== null),
+    // okizemeTrees: この機能の実装前に保存されたキャラには存在しない
+    okizemeTrees: (Array.isArray(character.okizemeTrees) ? character.okizemeTrees : [])
+      .map((tree) => normalizeOkizemeTree(tree))
+      .filter((tree): tree is OkizemeTree => tree !== null),
   };
 }
 
@@ -203,6 +212,48 @@ function normalizeComboTree(tree: Partial<ComboTree>): ComboTree | null {
   };
 }
 
+function normalizeRating5(value: unknown): Rating5 | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5
+    ? (value as Rating5)
+    : null;
+}
+
+function normalizeOkizemeStats(value: unknown): OkizemeStats {
+  const s = (value && typeof value === 'object' ? value : {}) as Partial<OkizemeStats>;
+  return {
+    requiredPlusFrame: typeof s.requiredPlusFrame === 'number' ? s.requiredPlusFrame : null,
+    position: OKIZEME_POSITIONS.includes(s.position as OkizemePosition)
+      ? (s.position as OkizemePosition)
+      : null,
+    evaluationRating: normalizeRating5(s.evaluationRating),
+  };
+}
+
+/** インポートしたJSONの置き攻めノード1件を、現行スキーマに合わせて正規化する */
+function normalizeOkizemeNode(node: Partial<OkizemeNode>): OkizemeNode {
+  return {
+    id: typeof node.id === 'string' && node.id ? node.id : makeId(),
+    label: typeof node.label === 'string' ? node.label : '（名称未設定）',
+    specialNote: typeof node.specialNote === 'string' ? node.specialNote : '',
+    stats: normalizeOkizemeStats(node.stats),
+    createdBy: typeof node.createdBy === 'string' ? node.createdBy : '',
+    createdAt: typeof node.createdAt === 'string' ? node.createdAt : new Date().toISOString(),
+    children: Array.isArray(node.children)
+      ? node.children.map((child) => normalizeOkizemeNode(child as Partial<OkizemeNode>))
+      : [],
+  };
+}
+
+function normalizeOkizemeTree(tree: Partial<OkizemeTree>): OkizemeTree | null {
+  if (!tree.root) return null;
+
+  return {
+    id: typeof tree.id === 'string' && tree.id ? tree.id : makeId(),
+    label: typeof tree.label === 'string' ? tree.label : '無題の木',
+    root: normalizeOkizemeNode(tree.root as Partial<OkizemeNode>),
+  };
+}
+
 function normalizeMoveDefinition(move: Partial<MoveDefinition>): MoveDefinition | null {
   if (typeof move.name !== 'string' || !move.name) return null;
 
@@ -322,6 +373,11 @@ function normalizeImportedCharacter(imported: Partial<Character>, fallback: Char
           .map((group) => normalizeNamedComboGroup(group as Partial<NamedComboGroup>))
           .filter((group): group is NamedComboGroup => group !== null)
       : fallback.namedComboGroups,
+    okizemeTrees: Array.isArray(imported.okizemeTrees)
+      ? imported.okizemeTrees
+          .map((tree) => normalizeOkizemeTree(tree as Partial<OkizemeTree>))
+          .filter((tree): tree is OkizemeTree => tree !== null)
+      : fallback.okizemeTrees,
     createdBy: typeof imported.createdBy === 'string' ? imported.createdBy : fallback.createdBy,
     createdAt: typeof imported.createdAt === 'string' ? imported.createdAt : fallback.createdAt,
     updatedAt: new Date().toISOString(),
@@ -425,6 +481,77 @@ function updateComboTreeRoot(
       ...character,
       updatedAt: new Date().toISOString(),
       comboTrees: character.comboTrees.map((tree) =>
+        tree.id === treeId ? { ...tree, root: updater(tree.root) } : tree,
+      ),
+    };
+  });
+}
+
+function makeOkizemeNode(label: string, createdBy: string): OkizemeNode {
+  return {
+    id: makeId(),
+    label: label.trim() || '（名称未設定）',
+    specialNote: '',
+    stats: { requiredPlusFrame: null, position: null, evaluationRating: null },
+    createdBy,
+    createdAt: new Date().toISOString(),
+    children: [],
+  };
+}
+
+// ── 木構造操作ヘルパー（OkizemeNode版。mapMoveNode/removeMoveNodeと同じ考え方） ──
+
+function mapOkizemeNode(
+  node: OkizemeNode,
+  targetId: string,
+  fn: (n: OkizemeNode) => OkizemeNode,
+): OkizemeNode {
+  if (node.id === targetId) return fn(node);
+
+  return {
+    ...node,
+    children: node.children.map((child) => mapOkizemeNode(child, targetId, fn)),
+  };
+}
+
+function findOkizemeNodeParent(
+  node: OkizemeNode,
+  targetId: string,
+): { parent: OkizemeNode; index: number } | null {
+  const index = node.children.findIndex((child) => child.id === targetId);
+  if (index !== -1) return { parent: node, index };
+
+  for (const child of node.children) {
+    const result = findOkizemeNodeParent(child, targetId);
+    if (result) return result;
+  }
+
+  return null;
+}
+
+function removeOkizemeNode(root: OkizemeNode, targetId: string): OkizemeNode {
+  return {
+    ...root,
+    children: root.children
+      .filter((child) => child.id !== targetId)
+      .map((child) => removeOkizemeNode(child, targetId)),
+  };
+}
+
+/** characterId・treeId を辿って、その置き攻め木の root だけを updater で差し替える */
+function updateOkizemeTreeRoot(
+  characters: Character[],
+  characterId: string,
+  treeId: string,
+  updater: (root: OkizemeNode) => OkizemeNode,
+): Character[] {
+  return characters.map((character) => {
+    if (character.id !== characterId) return character;
+
+    return {
+      ...character,
+      updatedAt: new Date().toISOString(),
+      okizemeTrees: character.okizemeTrees.map((tree) =>
         tree.id === treeId ? { ...tree, root: updater(tree.root) } : tree,
       ),
     };
@@ -653,6 +780,46 @@ export type AppState = {
     treeId: string,
     nodeId: string,
     recordsBranchStats: boolean,
+  ) => void;
+
+  // ── 置き攻め木（1キャラにつき複数持てる、コンボ木とは独立した森）─────────────
+  // コンボ木のcreateComboTree/deleteComboTree/moveComboTree/renameComboTreeと
+  // 同じ考え方。2026-10-09ユーザー要望：置き攻めをキャラクター横断の共有ライブラリとして
+  // 木構造で管理し、コンボごとに再登録しなくて済むようにする
+  createOkizemeTree: (characterId: string, label: string) => string;
+  deleteOkizemeTree: (characterId: string, treeId: string) => void;
+  moveOkizemeTree: (characterId: string, treeId: string, direction: 'up' | 'down') => void;
+  renameOkizemeTree: (characterId: string, treeId: string, label: string) => void;
+
+  addOkizemeChildNode: (
+    characterId: string,
+    treeId: string,
+    parentId: string,
+    label: string,
+  ) => string;
+
+  deleteOkizemeNode: (characterId: string, treeId: string, nodeId: string) => void;
+
+  moveOkizemeNode: (
+    characterId: string,
+    treeId: string,
+    nodeId: string,
+    targetParentId: string,
+    toIndex?: number,
+  ) => void;
+
+  updateOkizemeNodeLabel: (characterId: string, treeId: string, nodeId: string, label: string) => void;
+  updateOkizemeNodeSpecialNote: (
+    characterId: string,
+    treeId: string,
+    nodeId: string,
+    specialNote: string,
+  ) => void;
+  updateOkizemeNodeStats: (
+    characterId: string,
+    treeId: string,
+    nodeId: string,
+    stats: OkizemeStats,
   ) => void;
 
   // ──「枝を選んでまとめてコピー」機能 ─────────────────────────────────
@@ -1463,6 +1630,189 @@ export const useAppStore = create<AppState>()(
               ...node,
               recordsBranchStats: recordsBranchStats ? true : undefined,
             })),
+          ),
+        }));
+      },
+
+      // ── 置き攻め木 ──────────────────────────────────────────────────
+
+      createOkizemeTree: (characterId, label) => {
+        const { nickname } = get();
+        const trimmedLabel = label.trim() || '無題の木';
+        const newTree: OkizemeTree = {
+          id: makeId(),
+          label: trimmedLabel,
+          root: makeOkizemeNode(trimmedLabel, nickname),
+        };
+
+        set((state) => ({
+          characters: state.characters.map((character) =>
+            character.id === characterId
+              ? {
+                  ...character,
+                  okizemeTrees: [...character.okizemeTrees, newTree],
+                  updatedAt: new Date().toISOString(),
+                }
+              : character,
+          ),
+        }));
+
+        return newTree.id;
+      },
+
+      deleteOkizemeTree: (characterId, treeId) => {
+        set((state) => {
+          const character = state.characters.find((item) => item.id === characterId);
+          const deletedTree = character?.okizemeTrees.find((tree) => tree.id === treeId) ?? null;
+          const selectedNodeBelongsToDeletedTree =
+            deletedTree !== null &&
+            state.selectedNodeId !== null &&
+            findNode(deletedTree.root, state.selectedNodeId) !== null;
+
+          return {
+            characters: state.characters.map((item) =>
+              item.id === characterId
+                ? {
+                    ...item,
+                    okizemeTrees: item.okizemeTrees.filter((tree) => tree.id !== treeId),
+                    updatedAt: new Date().toISOString(),
+                  }
+                : item,
+            ),
+            selectedNodeId: selectedNodeBelongsToDeletedTree ? null : state.selectedNodeId,
+          };
+        });
+      },
+
+      moveOkizemeTree: (characterId, treeId, direction) => {
+        set((state) => ({
+          characters: state.characters.map((character) => {
+            if (character.id !== characterId) return character;
+
+            const index = character.okizemeTrees.findIndex((tree) => tree.id === treeId);
+            const targetIndex = direction === 'up' ? index - 1 : index + 1;
+            if (index === -1 || targetIndex < 0 || targetIndex >= character.okizemeTrees.length) {
+              return character;
+            }
+
+            const okizemeTrees = [...character.okizemeTrees];
+            [okizemeTrees[index], okizemeTrees[targetIndex]] = [okizemeTrees[targetIndex], okizemeTrees[index]];
+
+            return { ...character, okizemeTrees, updatedAt: new Date().toISOString() };
+          }),
+        }));
+      },
+
+      renameOkizemeTree: (characterId, treeId, label) => {
+        const trimmedLabel = label.trim() || '無題の木';
+
+        set((state) => ({
+          characters: state.characters.map((character) => {
+            if (character.id !== characterId) return character;
+
+            return {
+              ...character,
+              updatedAt: new Date().toISOString(),
+              okizemeTrees: character.okizemeTrees.map((tree) =>
+                tree.id === treeId ? { ...tree, label: trimmedLabel } : tree,
+              ),
+            };
+          }),
+        }));
+      },
+
+      addOkizemeChildNode: (characterId, treeId, parentId, label) => {
+        const { nickname } = get();
+        const newNode = makeOkizemeNode(label, nickname);
+
+        set((state) => ({
+          characters: updateOkizemeTreeRoot(state.characters, characterId, treeId, (root) =>
+            mapOkizemeNode(root, parentId, (node) => ({
+              ...node,
+              children: [...node.children, newNode],
+            })),
+          ),
+        }));
+
+        return newNode.id;
+      },
+
+      deleteOkizemeNode: (characterId, treeId, nodeId) => {
+        set((state) => ({
+          characters: updateOkizemeTreeRoot(state.characters, characterId, treeId, (root) =>
+            root.id === nodeId ? root : removeOkizemeNode(root, nodeId),
+          ),
+          selectedNodeId: state.selectedNodeId === nodeId ? null : state.selectedNodeId,
+        }));
+      },
+
+      moveOkizemeNode: (characterId, treeId, nodeId, targetParentId, toIndex) => {
+        set((state) => {
+          const character = state.characters.find((item) => item.id === characterId);
+          const tree = character?.okizemeTrees.find((item) => item.id === treeId);
+          if (!tree) return state;
+          if (tree.root.id === nodeId) return state; // rootは動かせない
+
+          const draggedNode = findNode(tree.root, nodeId);
+          if (!draggedNode) return state;
+
+          const isCyclic = (node: OkizemeNode): boolean => {
+            if (node.id === targetParentId) return true;
+            return node.children.some(isCyclic);
+          };
+          if (isCyclic(draggedNode)) return state;
+
+          const targetParent = findNode(tree.root, targetParentId);
+          if (!targetParent) return state;
+
+          const draggedParentInfo = findOkizemeNodeParent(tree.root, nodeId);
+          const isSameParent = draggedParentInfo?.parent.id === targetParentId;
+          const oldIndex = draggedParentInfo?.index ?? -1;
+
+          let nextRoot = removeOkizemeNode(tree.root, nodeId);
+
+          nextRoot = mapOkizemeNode(nextRoot, targetParentId, (node) => {
+            const children = [...node.children];
+
+            if (toIndex !== undefined) {
+              let insertIndex = toIndex;
+              if (isSameParent && oldIndex !== -1 && oldIndex < insertIndex) {
+                insertIndex -= 1;
+              }
+              children.splice(insertIndex, 0, draggedNode);
+            } else {
+              children.push(draggedNode);
+            }
+
+            return { ...node, children };
+          });
+
+          return {
+            characters: updateOkizemeTreeRoot(state.characters, characterId, treeId, () => nextRoot),
+          };
+        });
+      },
+
+      updateOkizemeNodeLabel: (characterId, treeId, nodeId, label) => {
+        set((state) => ({
+          characters: updateOkizemeTreeRoot(state.characters, characterId, treeId, (root) =>
+            mapOkizemeNode(root, nodeId, (node) => ({ ...node, label: label.trim() || '（名称未設定）' })),
+          ),
+        }));
+      },
+
+      updateOkizemeNodeSpecialNote: (characterId, treeId, nodeId, specialNote) => {
+        set((state) => ({
+          characters: updateOkizemeTreeRoot(state.characters, characterId, treeId, (root) =>
+            mapOkizemeNode(root, nodeId, (node) => ({ ...node, specialNote })),
+          ),
+        }));
+      },
+
+      updateOkizemeNodeStats: (characterId, treeId, nodeId, stats) => {
+        set((state) => ({
+          characters: updateOkizemeTreeRoot(state.characters, characterId, treeId, (root) =>
+            mapOkizemeNode(root, nodeId, (node) => ({ ...node, stats })),
           ),
         }));
       },
