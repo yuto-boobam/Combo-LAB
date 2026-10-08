@@ -843,9 +843,12 @@ export function ComboTreePage() {
               onJumpTo={jumpToNodeInComboView}
             />
           ) : (treeViewMode === 'combo' ? trees.length === 0 : groupOccurrences.length === 0) ? (
-            <div className="flex flex-col items-center justify-center gap-4 h-full">
+            <div
+              className="flex flex-col items-center justify-center gap-4 h-full"
+              style={{ padding: '0 24px' }}
+            >
               <div className="text-6xl">🌳</div>
-              <p style={{ color: 'var(--text-secondary)' }}>
+              <p style={{ color: 'var(--text-secondary)', textAlign: 'center' }}>
                 {treeViewMode === 'combo'
                   ? 'まだコンボの木がありません。右のパネルから始動技を入力して作成しましょう。'
                   : 'まだ名前付きグループがありません。木の中で一本道を選んで「グループ化」すると、ここに一覧できます。'}

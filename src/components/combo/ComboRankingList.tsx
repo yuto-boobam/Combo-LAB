@@ -51,9 +51,9 @@ export function ComboRankingList({
 
   if (allSummaries.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center gap-4 h-full">
+      <div className="flex flex-col items-center justify-center gap-4 h-full" style={{ padding: '0 24px' }}>
         <div className="text-6xl">📊</div>
-        <p style={{ color: 'var(--text-secondary)' }}>
+        <p style={{ color: 'var(--text-secondary)', textAlign: 'center' }}>
           まだ評価対象のコンボがありません。木の末端（またはガード/空振り属性のノード）に
           「コンボの情報」を入力すると、ここに一覧できます。
         </p>
