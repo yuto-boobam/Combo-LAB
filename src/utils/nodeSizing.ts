@@ -89,11 +89,40 @@ export const NODE_DEFAULT_HEIGHT = 34;
 // （ユーザー確認済み）。ComboTreePage側のcomputeTreeLayoutへ渡すwidthsマップも
 // nodeWidthForで同じ値を使い、レイアウトと実際の見た目がズレないようにする
 export const SPECIAL_NOTE_EXTRA_WIDTH = 20;
-// 角の折り目（ドッグイヤー）1つにつき、技名と重ならないよう少し横に広げる
-// （2026-10-07ユーザー要望：ドッグイヤーが技名にかぶる可能性があるため、登録した時だけ
-// ノードを少し大きくしたい。最大2個（コンボ終了＋端限定/位置限定のどちらか）分まで）。
-// MoveNodeCircle.tsxのCORNER_FOLD_SIZE（三角形の一辺の長さ）と連動させている
-export const CORNER_FOLD_EXTRA_WIDTH_PER_BADGE = 16;
+// 角の折り目（ドッグイヤー。コンボ終了/端限定/位置限定/ディレイ）1つにつき、技名と
+// 重ならないよう少し横に広げる（2026-10-07ユーザー要望：ドッグイヤーが技名にかぶる
+// 可能性があるため、登録した時だけノードを少し大きくしたい）。CORNER_FOLD_SIZE
+// （三角形の一辺の長さ）と連動させている
+export const CORNER_FOLD_EXTRA_WIDTH_PER_BADGE = 24;
+// リボン1本ぶんの追加高さ。リボン自体の見た目の太さ（MoveNodeCircle.tsxのRIBBON_EDGE_SPAN）
+// と同じ値にすると、2つ目・3つ目のリボンが重なるたびにノードが縦に伸びてしまう
+// （2026-10-08ユーザー指摘：高さを無理に合わせようとするとノードが縦に大きくなって
+// しまうので、合わせなくてよい）。ノードの高さは「文字ラベルが収まる分だけ」あれば
+// 十分で、リボンの先端（文字より外側）が多少切れても見た目への影響は小さいため、
+// 見た目の太さより小さい値にして高さの伸びを抑えている
+export const CORNER_FOLD_STEP = 8;
+// 三角形（一番右上＝最優先の1つ）の一辺の長さ。MoveNodeCircle.tsxのTRIANGLE_SIZEと
+// 同じ値にし、minHeightForCornerFoldsの計算と合わせている。文字が三角形からはみ出す
+// 不具合があったため26→34pxへ拡大（帯[RIBBON_EDGE_SPAN]は変えず三角形だけ大きくする、
+// というのが2026-10-08ユーザー指示）。はみ出しの実際の原因は文字を三角形に入れ子に
+// していたことによる配置基準点のズレだった（MoveNodeCircle.tsxの該当コメント参照）が、
+// 直した上でも三角形の先端付近は窮屈になりやすいため、サイズも合わせて拡大しておく。
+// NODE_DEFAULT_HEIGHT(34px)が、折り目1つだけの時にノードの高さが足りず三角形の先端が
+// 切れてしまわないための上限
+export const CORNER_FOLD_SIZE = 34;
+
+/**
+ * 折り目が2個以上重なる時、一番内側（優先度が一番低い）の折り目の下端が
+ * NODE_DEFAULT_HEIGHTを超えてoverflow:hiddenに切り取られてしまわないよう、
+ * 重なった分だけノードの最低高さを広げる（折り目は右上から斜め内側へ積み重なるため、
+ * 縦方向にも場所を取る。2026-10-07ユーザー要望でディレイも同じ折り目に統合し、
+ * 最大3個まで重なりうるようになったため顕在化した問題）
+ */
+export function minHeightForCornerFolds(foldCount: number): number {
+  if (foldCount <= 1) return NODE_DEFAULT_HEIGHT;
+  const deepestFoldBottom = (foldCount - 1) * CORNER_FOLD_STEP + CORNER_FOLD_SIZE;
+  return Math.max(NODE_DEFAULT_HEIGHT, deepestFoldBottom);
+}
 // 名前付きグループの折りたたみピル(GroupPillNode)専用の幅。技名1つ分より長くなりがちな
 // グループ名が見切れにくいよう、通常ノードより広めにする（2026-08-23ユーザー指定）。
 // 96pxだと9文字目で改行が起きていたため、あと1〜2文字ぶん改行なしで収まるよう

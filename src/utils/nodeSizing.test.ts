@@ -1,7 +1,15 @@
 // src/utils/nodeSizing.test.ts
 
 import { describe, expect, it } from 'vitest';
-import { nodeWidthFor, NODE_WIDTH, CORNER_FOLD_EXTRA_WIDTH_PER_BADGE } from './nodeSizing';
+import {
+  nodeWidthFor,
+  NODE_WIDTH,
+  NODE_DEFAULT_HEIGHT,
+  CORNER_FOLD_EXTRA_WIDTH_PER_BADGE,
+  CORNER_FOLD_SIZE,
+  CORNER_FOLD_STEP,
+  minHeightForCornerFolds,
+} from './nodeSizing';
 import type { MoveNode } from '../types';
 
 function makeNode(overrides: Partial<MoveNode> = {}): MoveNode {
@@ -79,5 +87,22 @@ describe('nodeWidthFor', () => {
     );
     const none = nodeWidthFor(makeNode({ moveName: '弱P' }));
     expect(both).toBe(none + CORNER_FOLD_EXTRA_WIDTH_PER_BADGE);
+  });
+});
+
+describe('minHeightForCornerFolds（角の折り目が斜めに積み重なる時、クリップされないようノードの最低高さを広げる）', () => {
+  it('折り目が0〜1個なら、従来通りNODE_DEFAULT_HEIGHTのまま', () => {
+    expect(minHeightForCornerFolds(0)).toBe(NODE_DEFAULT_HEIGHT);
+    expect(minHeightForCornerFolds(1)).toBe(NODE_DEFAULT_HEIGHT);
+  });
+
+  it('折り目が2個以上重なると、一番内側の折り目の下端がちょうど収まる高さまで広がる（2026-10-07ユーザー要望でディレイも同じ折り目に統合し、最大3個まで重なりうるようになったため顕在化した問題の修正）', () => {
+    // 一番内側の折り目の下端 = (個数-1)*STEP + SIZE
+    expect(minHeightForCornerFolds(2)).toBe(1 * CORNER_FOLD_STEP + CORNER_FOLD_SIZE);
+    expect(minHeightForCornerFolds(3)).toBe(2 * CORNER_FOLD_STEP + CORNER_FOLD_SIZE);
+  });
+
+  it('必要な高さがNODE_DEFAULT_HEIGHTを下回ることはない（将来定数を変えても縮みすぎない安全策）', () => {
+    expect(minHeightForCornerFolds(2)).toBeGreaterThanOrEqual(NODE_DEFAULT_HEIGHT);
   });
 });

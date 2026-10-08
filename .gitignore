@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Claude作業中の変更履歴メモ（コミットしない。ユーザー指示：2026-10-07）
+LOCAL_CHANGES.md
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

@@ -149,7 +149,7 @@ describe('countCornerFolds（角のリボンの本数。nodeSizing.tsのノー�
     expect(countCornerFolds([attr('comboEnd')])).toBe(1);
   });
 
-  it('コンボ終了＋端限定なら2（最大数）', () => {
+  it('コンボ終了＋端限定なら2', () => {
     expect(countCornerFolds([attr('comboEnd'), attr('cornerLimited')])).toBe(2);
   });
 
@@ -157,5 +157,10 @@ describe('countCornerFolds（角のリボンの本数。nodeSizing.tsのノー�
     expect(
       countCornerFolds([attr('cornerLimited'), { type: 'positionLimited', note: '画面中央限定' }]),
     ).toBe(1);
+  });
+
+  it('ディレイも同じ見た目（角の折り目）に統一したため、他と合わせて数える（2026-10-07ユーザー要望）', () => {
+    expect(countCornerFolds([attr('delay')])).toBe(1);
+    expect(countCornerFolds([attr('delay'), attr('comboEnd'), attr('cornerLimited')])).toBe(3);
   });
 });

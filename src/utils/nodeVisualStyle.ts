@@ -139,16 +139,18 @@ export const NODE_LINE_COLOR_VAR: Record<NodeBorderColorKind, string> = {
 };
 
 /**
- * このノードに表示される角の折り目（ドッグイヤー）の個数（0〜2）。
- * コンボ終了・端限定・位置限定のうち、端限定と位置限定は同時に起こらない前提
+ * このノードに表示される角の折り目（ドッグイヤー）の個数（0〜3）。右上（コンボ終了・端限定・
+ * 位置限定）と左上（ディレイ）の両方を合計する。端限定と位置限定は同時に起こらない前提
  * （2026-10-07ユーザー確認：位置限定は「端限定ではない方の位置限定」という定義のため）
- * なので、まとめて1つと数える。src/utils/nodeSizing.tsのnodeWidthForが、折り目で
- * 技名が隠れないよう個数ぶんノード幅を広げるために使う（詳細はMoveNodeCircle.tsx参照）
+ * なので、まとめて1つと数える。ディレイも2026-10-07ユーザー要望で同じ見た目（角の折り目）に
+ * 統一したため、左右どちらの折り目も技名と重ならないよう合計個数ぶんノード幅を広げる
+ * （src/utils/nodeSizing.tsのnodeWidthFor、詳細はMoveNodeCircle.tsx参照）
  */
 export function countCornerFolds(attributes: NodeAttribute[]): number {
   const types = new Set(attributes.map((attribute) => attribute.type));
   let count = 0;
   if (types.has('comboEnd')) count += 1;
   if (types.has('cornerLimited') || types.has('positionLimited')) count += 1;
+  if (types.has('delay')) count += 1;
   return count;
 }
