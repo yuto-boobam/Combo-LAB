@@ -12,6 +12,7 @@ import {
   NODE_BORDER_COLOR_VAR,
 } from '../utils/nodeVisualStyle';
 import {
+  CORNER_FOLD_EXTRA_WIDTH_PER_BADGE,
   CORNER_FOLD_SIZE,
   isTutorialNode,
   minHeightForCornerFolds,
@@ -38,23 +39,31 @@ import { useDragOverZone, useIsDragSource } from '../utils/nodeDragController';
  * 失敗要因自体をなくした）。文字も回転させないため正面向きのまま表示される。
  * 優先順位（コンボ終了 > 端限定/位置限定 > ディレイ）の順に、三角形の内側からリボンを
  * 隙間なく積み重ねる。技名と重ならないよう、登録した個数ぶんノード幅を広げる処理
- * （nodeSizing.tsのCORNER_FOLD_EXTRA_WIDTH_PER_BADGE）と合わせて安全マージンにしている
+ * （nodeSizing.tsのCORNER_FOLD_EXTRA_WIDTH_PER_BADGE）と合わせて安全マージンにしている。
+ * リボンは三角形の斜辺と同じ傾きのまま、縦方向の範囲を三角形と同じ範囲に固定し、
+ * 重なるたびに真横（右方向）にだけずらしていく（2026-10-09ユーザー指摘：三角形だけで
+ * 十分収まる高さに文字を描ける以上、帯が増えてもノードを縦に大きくする必要はないはず、
+ * という指摘を受けての変更。以前は角から斜めに遠ざかる方式で、重なるたびに縦方向にも
+ * 場所を取っていた）。
+ * 三角形・リボンとも縦方向の位置やクリップ範囲は固定pxではなく「ノードの実際の高さに
+ * 対する割合（%やclip-pathの100%）」で指定している。技名が2行になったり特殊記入が
+ * 付いたりしてノードの実際の高さがminHeightForCornerFolds()の既定値を超える時、
+ * 固定pxのままだと下側に隙間ができてしまっていたため（2026-10-09ユーザー指摘：高さが
+ * ずれている）、常にノードの上端から下端までぴったり埋まるようにした
  */
 type CornerFold = { letter: string; color: string; title: string };
 
-// 三角形（一番右上＝最優先の1つ）の一辺の長さ。リボンはこのすぐ内側から積み重ね始める
-// （nodeSizing.tsのCORNER_FOLD_SIZEと同じ値を使う）
+// 三角形（一番右上＝最優先の1つ）の横方向（角からの奥行き）の長さ。リボンはこのすぐ
+// 内側から積み重ね始める（nodeSizing.tsのCORNER_FOLD_SIZEと同じ値を使う）。縦方向は
+// 固定値ではなくノードの実際の高さいっぱい（clip-pathの100%）になるため、縦方向にも
+// 場所を取っていた従来の45度（横の辺・縦の辺が同じ長さ）とは違い、縦方向の制約なく
+// 横方向だけで角度を選べるようになった。30度相当（≈19.6px）だと文字が三角形に収まり
+// きらず潰れて見えたため、文字が収まる26pxへ拡大した（2026-10-09ユーザー指摘）
 const TRIANGLE_SIZE = CORNER_FOLD_SIZE;
-// リボン1本が右上の角の「上辺」「右辺」それぞれに沿って占める距離（＝見た目の太さを
-// 決める値）。文字の四隅がはみ出さない最小値を逆算して太くしたことがあったが、
-// 帯が太すぎる・技名まで隠れてしまうという問題が出たため、文字が収まることは以前の
-// 回転リボン方式（太さ16px相当）で確認済みの太さに戻した（2026-10-08ユーザー指摘：
-// 帯が太すぎる。以前問題なかった頃の太さを参考にする）。
-// ノードの高さ計算に使うnodeSizing.tsのCORNER_FOLD_STEPとはあえて別の値にしている
-// （高さを帯の太さに無理に合わせようとすると、重なるたびにノードが縦に大きくなって
-// しまうため。高さは文字ラベルが収まる分だけあれば十分で、帯の先端が多少切れても
-// 見た目への影響は小さい）
-const RIBBON_EDGE_SPAN = 22;
+// リボン1本を重ねるたびに真横にずらす距離（＝見た目の太さを決める値）。帯に垂直な
+// 方向の太さが、45度の時（RIBBON_EDGE_SPAN=22、太さ約15.6px相当）と同じになるよう、
+// TRIANGLE_SIZEに応じて計算し直した値
+const RIBBON_EDGE_SPAN = 20;
 
 function resolveCornerFolds(
   node: Pick<MoveNode, 'specialNote'>,
@@ -93,62 +102,82 @@ function resolveCornerFolds(
   return folds;
 }
 
+// 技名が2行になったり特殊記入(specialNote)が付いたりすると、ノードの実際の高さは
+// minHeightForCornerFolds()が返す既定値(NODE_DEFAULT_HEIGHT)を超えることがある
+// （minHeightはあくまで最小値のため）。角のマークの縦方向を固定pxにしていると、
+// ノードがそれより高くなった時に下側へ隙間ができてしまっていた（2026-10-09ユーザー
+// 指摘：高さがずれている）。そのため角のマークは三角形・リボンとも縦方向を固定pxでは
+// なく「ノードの実際の高さに対する割合(%)」で指定し、ノードが何px になっても常に
+// 上端から下端までぴったり埋まるようにする。横方向（角からの奥行き）は従来通り固定px
+// のまま（技名との間隔をnodeWidthFor側で確保しているのと同じ考え方）
+
 function cornerFoldTriangleStyle(): CSSProperties {
   return {
     position: 'absolute',
-    top: 0,
-    right: 0,
-    width: 0,
-    height: 0,
-    borderStyle: 'solid',
-    borderWidth: `0 ${TRIANGLE_SIZE}px ${TRIANGLE_SIZE}px 0`,
+    inset: 0,
+    clipPath: `polygon(100% 0, calc(100% - ${TRIANGLE_SIZE}px) 0, 100% 100%)`,
   };
 }
 
-// 三角形の重心（3頂点の平均＝各辺から三角形の一辺の長さの1/3の位置）に文字を置く。
-// 下のcornerFoldRibbonLabelStyle（帯の重心に文字を置く）と同じ考え方にすることで、
-// 三角形とリボンとで文字の置き方の基準が揃い、積み重なった時に文字の位置が
-// バラバラに見えない（2026-10-08ユーザー指摘：複数の時も文字の位置がバラバラ）
+// 文字の縦位置（ノードの実際の高さに対する割合）。三角形・リボンの両方でこの同じ値を
+// 使う（2026-10-09ユーザー指摘：三角形だけ別の計算式になっていて、文字が積み重なった
+// 時に縦にズレて見えていた）。三角形は角の先端（右上）から離れるほど横幅が狭くなる形
+// のため、深い位置（50%等）に文字を置くと角度が小さい（鋭い）三角形ほど横に収まる
+// 余地がなくなる。三角形の重心（3頂点の平均）が位置する1/3を採用することで、
+// 30度のような鋭い角度でも文字が収まる余地を確保している
+const LABEL_DEPTH_FRACTION = 1 / 3;
+const LABEL_DEPTH_PERCENT = `${(LABEL_DEPTH_FRACTION * 100).toFixed(3)}%`;
+
+// 横方向は角から三角形の一辺の長さぶん×LABEL_DEPTH_FRACTION（三角形の重心のx座標）
 function cornerFoldTriangleLabelStyle(): CSSProperties {
-  const offset = TRIANGLE_SIZE / 3;
   return {
     position: 'absolute',
-    top: offset,
-    right: offset,
+    top: LABEL_DEPTH_PERCENT,
+    right: TRIANGLE_SIZE * LABEL_DEPTH_FRACTION,
     transform: 'translate(50%, -50%)',
   };
 }
 
-// ribbonIndex（リボンだけの連番。0が三角形のすぐ内側）が増えるごとに、上辺・右辺に沿った
-// 距離（near/far）をRIBBON_EDGE_SPANぶんずつ進める。ribbonIndexが増えるほどnear/farが
-// 大きくなり＝角から遠い（技名に近い）側へ積み重なる。隣り合うリボンはfar=次のnearに
-// 一致するため、隙間も重なりもできない
-function ribbonEdgeDistances(ribbonIndex: number): { near: number; far: number } {
-  const near = TRIANGLE_SIZE + ribbonIndex * RIBBON_EDGE_SPAN;
+// ribbonIndex（リボンだけの連番。0が三角形のすぐ内側）が増えるごとに、帯をRIBBON_EDGE_SPAN
+// ぶんずつ「真横」にずらして重ねる（下のcornerFoldRibbonStyle参照。2026-10-09ユーザー要望：
+// 帯の縦方向の範囲を三角形と同じ範囲に固定できれば、何本重ねてもノードの高さを広げなくて
+// 済むはず、という指摘を受けての変更）
+function ribbonHorizontalOffsets(ribbonIndex: number): { near: number; far: number } {
+  const near = ribbonIndex * RIBBON_EDGE_SPAN;
   return { near, far: near + RIBBON_EDGE_SPAN };
 }
 
-// 右上の角を起点に、上辺上の2点・右辺上の2点をそのまま頂点に使った平行四辺形としてリボンを
-// 切り出す（上の大きいコメント参照）。回転させないため、三角形と同じ「右上から◯px」の
-// 距離だけで位置が決まり、回転の基準点を間違えるリスクがない
+// 帯は三角形の斜辺と同じ傾きの平行四辺形だが、三角形のように角から斜めに遠ざかるのではなく、
+// 縦方向の範囲は三角形と同じ0%〜100%（＝ノードの実際の高さいっぱい）に固定したまま、
+// 真横（右上原点からの距離near/farぶん）にずらして重ねる。1本目(near=0)の斜辺は三角形の
+// 斜辺と完全に同じ直線になるため、隙間なく連続してつながる。縦方向にはみ出さないため、
+// 何本重ねてもノードの高さを広げる必要がない（2026-10-09ユーザー要望。以前は三角形と
+// 同じように角から斜めに遠ざかる方式だったが、重なるたびに縦方向にも場所を取り、
+// ノードの高さが伸び続けていた）
 function cornerFoldRibbonStyle(ribbonIndex: number): CSSProperties {
-  const { near, far } = ribbonEdgeDistances(ribbonIndex);
+  const { near, far } = ribbonHorizontalOffsets(ribbonIndex);
   return {
     position: 'absolute',
     inset: 0,
-    clipPath: `polygon(calc(100% - ${near}px) 0, 100% ${near}px, 100% ${far}px, calc(100% - ${far}px) 0)`,
+    clipPath: `polygon(
+      calc(100% - ${TRIANGLE_SIZE + near}px) 0,
+      calc(100% - ${TRIANGLE_SIZE + far}px) 0,
+      calc(100% - ${far}px) 100%,
+      calc(100% - ${near}px) 100%
+    )`,
   };
 }
 
-// リボンの帯（上の台形）の重心あたりに文字を置く。4頂点の平均座標を計算すると、
-// 右上からの距離は上辺・右辺どちらも(near+far)/4で一致する（対称な形のため）
+// 帯の縦方向の幅は上辺(0%)でも下辺(100%)でも帯の太さ(RIBBON_EDGE_SPAN)で一定なので、
+// 縦位置はどこに置いても横に収まる余地は変わらない。三角形とそろえてLABEL_DEPTH_FRACTION
+// の深さに置く。横方向の中心は、その深さでの帯の左右端（三角形の斜辺を真横にずらした線）
+// の中点
 function cornerFoldRibbonLabelStyle(ribbonIndex: number): CSSProperties {
-  const { near, far } = ribbonEdgeDistances(ribbonIndex);
-  const centerOffset = (near + far) / 4;
+  const { near, far } = ribbonHorizontalOffsets(ribbonIndex);
   return {
     position: 'absolute',
-    top: centerOffset,
-    right: centerOffset,
+    top: LABEL_DEPTH_PERCENT,
+    right: TRIANGLE_SIZE * (1 - LABEL_DEPTH_FRACTION) + (near + far) / 2,
     transform: 'translate(50%, -50%)',
   };
 }
@@ -221,6 +250,12 @@ export function MoveNodeCircle({
   const isLeaf = node.children.length === 0;
   const visual = resolveNodeVisualStyle(node.moveName, node.attributes);
   const cornerFolds = resolveCornerFolds(node, visual);
+  // 角のマーク（ドッグイヤー）ぶんの追加幅（nodeWidthForのCORNER_FOLD_EXTRA_WIDTH_PER_BADGE
+  // と同じ計算）。この分だけ右側のpaddingに回すことで、ノード全体を広げても技名の表示
+  // 位置が動かず、右側だけにマーク用のスペースが追加されるようにする
+  // （2026-10-09ユーザー指摘：ノード左側のスペースが駄々余りしている。技名の位置は
+  // そのままに右側にだけ大きくしたい）
+  const cornerFoldExtraWidth = cornerFolds.length * CORNER_FOLD_EXTRA_WIDTH_PER_BADGE;
 
   const displayLabel = resolveDisplayLabel(node);
 
@@ -258,13 +293,16 @@ export function MoveNodeCircle({
       className="flex flex-col items-center justify-center select-none"
       style={{
         width: nodeWidthFor(node),
-        minHeight: minHeightForCornerFolds(cornerFolds.length),
+        minHeight: minHeightForCornerFolds(),
         borderRadius: 'var(--radius-lg)',
         position: 'relative',
         background: NODE_BODY_COLOR_VAR[visual.bodyColorKind],
         border: `${visual.borderWidth === 'thick' || isPicked || isDragOverChild ? 3 : 1.5}px ${isCopyAnchor || isGroupAnchor ? 'dashed' : visual.borderStyle} ${borderColor}`,
         boxShadow: isSelected || isDragOverChild ? '0 0 0 3px var(--accent-glow)' : 'none',
-        padding: '5px 6px',
+        // 右だけcornerFoldExtraWidthぶん追加する。左右対称のpaddingだとflexの中央寄せが
+        // 広がった幅全体を基準にしてしまい、技名が右へ（＝見た目には左に余白ができる
+        // ように）動いてしまうため、右paddingだけ広げて技名側の表示位置を固定する
+        padding: `5px ${6 + cornerFoldExtraWidth}px 5px 6px`,
         textAlign: 'center',
         opacity: isDragSource ? 0.4 : isInactiveDuringMode ? 0.35 : 1,
         cursor: isInactiveDuringMode ? 'default' : 'pointer',
@@ -366,19 +404,10 @@ export function MoveNodeCircle({
           {cornerFolds
             .map((fold, index) =>
               index === 0 ? (
-                // 三角形と文字は兄弟要素にする（入れ子にしない）。border三角形は
-                // width:0;height:0でも実際のborder分だけ箱が膨らむため、文字を内側に
-                // 入れ子にすると、その箱（containing block）はノードの角ではなく
-                // 「角からborderの太さぶんズレた点」が基準になってしまい、文字の位置が
-                // ズレる（2026-10-08ユーザー指摘で発覚）。兄弟にすれば、文字は三角形とは
-                // 独立して、常にノードの角そのものを基準に配置される
                 <Fragment key={fold.letter}>
                   <span
                     title={fold.title}
-                    style={{
-                      ...cornerFoldTriangleStyle(),
-                      borderColor: `transparent ${fold.color} transparent transparent`,
-                    }}
+                    style={{ ...cornerFoldTriangleStyle(), background: fold.color }}
                   />
                   <span title={fold.title} style={{ ...cornerFoldTriangleLabelStyle(), ...cornerFoldLabelStyle() }}>
                     {fold.letter}

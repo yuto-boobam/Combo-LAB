@@ -76,11 +76,22 @@ function estimateTextWidth(text: string): number {
 
 /**
  * 表示ラベルのうち、実際に描画される行（「｜」で改行された場合は各行）の中で
- * 最も幅が必要な行を基準に、技名部分に必要な最小幅を求める
+ * 最も幅が必要な行を基準に、ラベル部分に必要な最小幅を求める
  */
 function estimateLabelWidth(label: string): number {
   const lines = applyManualLineBreaks(label).split('\n');
   return Math.max(...lines.map(estimateTextWidth));
+}
+
+/**
+ * ラベル文字列から、改行なしで収まるノード幅を求める（NODE_WIDTHを下回らない）。
+ * MoveNode専用のnodeWidthFor（属性バッジ・特殊記入ぶんの追加幅を持つ）と、置き攻め
+ * ノード（okizemeNodeSizing.tsのokizemeNodeWidthFor）の両方が、このラベル文字列だけに
+ * 基づく基本計算を共有する
+ */
+export function estimateNodeWidthForLabel(label: string): number {
+  const requiredForLabel = Math.ceil(estimateLabelWidth(label)) + NODE_LABEL_PADDING_X;
+  return Math.max(NODE_WIDTH, requiredForLabel);
 }
 // 実測前（マウント直後）の仮の高さ。1〜2行の技名がだいたい収まる目安値で、
 // 実際の高さはuseNodeHeightsの実測値にすぐ置き換わる（NODE_WIDTHと同じ比率で縮小）
@@ -94,34 +105,26 @@ export const SPECIAL_NOTE_EXTRA_WIDTH = 20;
 // 可能性があるため、登録した時だけノードを少し大きくしたい）。CORNER_FOLD_SIZE
 // （三角形の一辺の長さ）と連動させている
 export const CORNER_FOLD_EXTRA_WIDTH_PER_BADGE = 24;
-// リボン1本ぶんの追加高さ。リボン自体の見た目の太さ（MoveNodeCircle.tsxのRIBBON_EDGE_SPAN）
-// と同じ値にすると、2つ目・3つ目のリボンが重なるたびにノードが縦に伸びてしまう
-// （2026-10-08ユーザー指摘：高さを無理に合わせようとするとノードが縦に大きくなって
-// しまうので、合わせなくてよい）。ノードの高さは「文字ラベルが収まる分だけ」あれば
-// 十分で、リボンの先端（文字より外側）が多少切れても見た目への影響は小さいため、
-// 見た目の太さより小さい値にして高さの伸びを抑えている
-export const CORNER_FOLD_STEP = 8;
-// 三角形（一番右上＝最優先の1つ）の一辺の長さ。MoveNodeCircle.tsxのTRIANGLE_SIZEと
-// 同じ値にし、minHeightForCornerFoldsの計算と合わせている。文字が三角形からはみ出す
-// 不具合があったため26→34pxへ拡大（帯[RIBBON_EDGE_SPAN]は変えず三角形だけ大きくする、
-// というのが2026-10-08ユーザー指示）。はみ出しの実際の原因は文字を三角形に入れ子に
-// していたことによる配置基準点のズレだった（MoveNodeCircle.tsxの該当コメント参照）が、
-// 直した上でも三角形の先端付近は窮屈になりやすいため、サイズも合わせて拡大しておく。
-// NODE_DEFAULT_HEIGHT(34px)が、折り目1つだけの時にノードの高さが足りず三角形の先端が
-// 切れてしまわないための上限
-export const CORNER_FOLD_SIZE = 34;
+// 三角形（一番右上＝最優先の1つ）の横方向（角からの奥行き）の長さ。MoveNodeCircle.tsxの
+// TRIANGLE_SIZEと同じ値にしている。縦方向は固定pxではなくノードの実際の高さいっぱいに
+// なる（MoveNodeCircle.tsxのcornerFoldTriangleStyle参照）ため、この値は横方向だけに
+// 影響し、ノードの高さには影響しない。30度相当（34×tan(30°)≈19.6px）だと文字が三角形に
+// 収まりきらず潰れて見えたため、文字が収まる26pxへ拡大した（2026-10-09ユーザー指摘：
+// 終の文字が少しつぶれている）。角度は30度よりやや開く（約37度）ことになるが、
+// 文字の可読性を優先している
+export const CORNER_FOLD_SIZE = 26;
 
 /**
- * 折り目が2個以上重なる時、一番内側（優先度が一番低い）の折り目の下端が
- * NODE_DEFAULT_HEIGHTを超えてoverflow:hiddenに切り取られてしまわないよう、
- * 重なった分だけノードの最低高さを広げる（折り目は右上から斜め内側へ積み重なるため、
- * 縦方向にも場所を取る。2026-10-07ユーザー要望でディレイも同じ折り目に統合し、
- * 最大3個まで重なりうるようになったため顕在化した問題）
+ * 折り目（コンボ終了・端限定・位置限定・ディレイ）がいくつ重なっても、ノードの高さは
+ * 広げる必要がない。角の三角形の縦方向の範囲(0〜CORNER_FOLD_SIZE)の中に収まるよう、
+ * 2つ目以降のリボンは縦方向ではなく真横にだけ重ねていく実装になっているため
+ * （MoveNodeCircle.tsxのcornerFoldRibbonStyle参照）、折り目の数に関わらず必要な高さは
+ * 一定（2026-10-09ユーザー指摘：三角形だけで文字が収まる高さがあるなら、帯が増えても
+ * 縦に大きくする必要はないはず、という指摘を受けての変更。以前は角から斜めに遠ざかる
+ * 方式で、重なるたびに縦方向にも場所を取っていた）
  */
-export function minHeightForCornerFolds(foldCount: number): number {
-  if (foldCount <= 1) return NODE_DEFAULT_HEIGHT;
-  const deepestFoldBottom = (foldCount - 1) * CORNER_FOLD_STEP + CORNER_FOLD_SIZE;
-  return Math.max(NODE_DEFAULT_HEIGHT, deepestFoldBottom);
+export function minHeightForCornerFolds(): number {
+  return NODE_DEFAULT_HEIGHT;
 }
 // 名前付きグループの折りたたみピル(GroupPillNode)専用の幅。技名1つ分より長くなりがちな
 // グループ名が見切れにくいよう、通常ノードより広めにする（2026-08-23ユーザー指定）。
@@ -144,8 +147,7 @@ export const TUTORIAL_NODE_EXTRA_WIDTH = 60;
 export function nodeWidthFor(
   node: Pick<MoveNode, 'specialNote' | 'id' | 'moveName' | 'displayName' | 'attributes'>,
 ): number {
-  const requiredForLabel = Math.ceil(estimateLabelWidth(resolveDisplayLabel(node))) + NODE_LABEL_PADDING_X;
-  const dynamicBase = Math.max(NODE_WIDTH, requiredForLabel);
+  const dynamicBase = estimateNodeWidthForLabel(resolveDisplayLabel(node));
   const withSpecialNote = node.specialNote ? dynamicBase + SPECIAL_NOTE_EXTRA_WIDTH : dynamicBase;
   const base = withSpecialNote + countCornerFolds(node.attributes) * CORNER_FOLD_EXTRA_WIDTH_PER_BADGE;
   return isTutorialNode(node) ? base + TUTORIAL_NODE_EXTRA_WIDTH : base;
