@@ -122,6 +122,13 @@ function migrateComboBranchStats(stats: ComboBranchStats): ComboBranchStats {
     finishingSuperArtName?: string | null;
     finishingMoveSpecialVariant?: string | null;
     finishingMoveOptions?: FinishingMoveOption[];
+    // 2026-10-09に「投げ間合い」を廃止し「起き攻め可能」を意味の反転した「置き攻め不可」
+    // （okizemeUnavailable）へ置き換えた際の移行措置。isThrowRangeは単に読み捨てる。
+    // canOkizemeは「可能」だった情報を「不可」の意味を持つ新フィールドへそのまま流用すると
+    // 意味が反転してしまうため引き継がず、新フィールドは常にデフォルト値（false＝不可では
+    // ない）から始める
+    isThrowRange?: boolean;
+    canOkizeme?: boolean;
   };
   const startingMoveNames = Array.isArray(legacy.startingMoveNames)
     ? stats.startingMoveNames
@@ -135,14 +142,26 @@ function migrateComboBranchStats(stats: ComboBranchStats): ComboBranchStats {
       : [];
   // 2026-10-03に技ごとの評価・記録項目（damageRating等）を追加する前の形式（name/specialVariant
   // だけを持つ）のまま保存されたデータも、各項目を未入力のデフォルト値で補ってから使う
-  const finishingMoveOptions = rawFinishingMoveOptions.map((option) => ({
-    ...createDefaultFinishingMoveOption(option.name, option.specialVariant ?? null),
-    ...option,
-  }));
+  const finishingMoveOptions = rawFinishingMoveOptions.map((option) => {
+    // isThrowRange/canOkizeme廃止前の旧データは、上の全体のokizemeUnavailableと同じ理由で
+    // 意味の反転を避けるため引き継がない（読み捨てる）
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- restから意図的に除外するためだけに分割代入
+    const { isThrowRange, canOkizeme, ...cleanOption } = option as FinishingMoveOption & {
+      isThrowRange?: boolean;
+      canOkizeme?: boolean;
+    };
+    return {
+      ...createDefaultFinishingMoveOption(cleanOption.name, cleanOption.specialVariant ?? null),
+      ...cleanOption,
+    };
+  });
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- restから意図的に除外するためだけに分割代入
+  const { isThrowRange, canOkizeme, ...cleanStats } = legacy;
   return {
-    ...stats,
+    ...cleanStats,
     startingMoveNames,
     finishingMoveOptions,
+    okizemeUnavailable: typeof legacy.okizemeUnavailable === 'boolean' ? legacy.okizemeUnavailable : false,
     isDamageAutoSynced:
       typeof legacy.isDamageAutoSynced === 'boolean' ? legacy.isDamageAutoSynced : stats.damage === null,
     isOpponentDGaugeChipAutoSynced:

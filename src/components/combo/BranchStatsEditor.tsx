@@ -306,8 +306,7 @@ export function BranchStatsEditor({
       stats.difficultyRating,
     ].some((rating) => rating !== null);
   const showOverallRating = !hideEmptyFields || stats.overallRating !== null;
-  const showThrowRange = !hideEmptyFields || stats.isThrowRange;
-  const showOkizeme = !hideEmptyFields || stats.canOkizeme;
+  const showOkizemeUnavailable = !hideEmptyFields || stats.okizemeUnavailable;
   const showStartCondition =
     !hideEmptyFields ||
     stats.startHitCondition !== null ||
@@ -621,27 +620,15 @@ export function BranchStatsEditor({
         />
       )}
 
-      {showThrowRange && (
+      {showOkizemeUnavailable && (
         <label style={styles.checkboxRow}>
           <input
             type="checkbox"
-            checked={stats.isThrowRange}
+            checked={stats.okizemeUnavailable}
             disabled={readOnly}
-            onChange={(event) => update({ isThrowRange: event.target.checked })}
+            onChange={(event) => update({ okizemeUnavailable: event.target.checked })}
           />
-          投げ間合い
-        </label>
-      )}
-
-      {showOkizeme && (
-        <label style={styles.checkboxRow}>
-          <input
-            type="checkbox"
-            checked={stats.canOkizeme}
-            disabled={readOnly}
-            onChange={(event) => update({ canOkizeme: event.target.checked })}
-          />
-          起き攻め可能
+          置き攻め不可
         </label>
       )}
 
@@ -1143,7 +1130,7 @@ function RatingField({
 
 /**
  * 「この後に繋ぐこともある技」1件ぶんの編集UI。技のように開閉できるアコーディオンにし、
- * 開くとこの技で締めた場合専用の評価・プラスフレーム・投げ間合い・起き攻め可能を編集できる
+ * 開くとこの技で締めた場合専用の評価・プラスフレーム・置き攻め不可を編集できる
  * （2026-10-03ユーザー要望：締め技によって評価や終わり際の状況が変わるため、ノード自身の
  * 評価とは独立に持たせたい。それまでは技を複数登録しても評価は1つしか持てず、どの技で
  * 締めたかで評価を切り替えられなかった）。総合評価は、ノード本体と同じく他の6項目からの
@@ -1185,7 +1172,7 @@ function FinishingMoveOptionAccordion({
       option.overallRating,
       option.plusFrame,
     ].filter((value) => value !== null && value !== undefined).length +
-    [option.isThrowRange, option.canOkizeme].filter(Boolean).length;
+    [option.okizemeUnavailable].filter(Boolean).length;
 
   return (
     <AccordionSection
@@ -1214,21 +1201,11 @@ function FinishingMoveOptionAccordion({
         <label style={styles.checkboxRow}>
           <input
             type="checkbox"
-            checked={option.isThrowRange ?? false}
+            checked={option.okizemeUnavailable ?? false}
             disabled={readOnly}
-            onChange={(event) => onChange({ isThrowRange: event.target.checked })}
+            onChange={(event) => onChange({ okizemeUnavailable: event.target.checked })}
           />
-          投げ間合い
-        </label>
-
-        <label style={styles.checkboxRow}>
-          <input
-            type="checkbox"
-            checked={option.canOkizeme ?? false}
-            disabled={readOnly}
-            onChange={(event) => onChange({ canOkizeme: event.target.checked })}
-          />
-          起き攻め可能
+          置き攻め不可
         </label>
 
         <div style={styles.ratingGrid}>

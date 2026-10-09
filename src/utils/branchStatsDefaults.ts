@@ -26,8 +26,7 @@ export function createDefaultFinishingMoveOption(
     overallRating: null,
     isOverallRatingAutoSynced: true,
     plusFrame: null,
-    isThrowRange: false,
-    canOkizeme: false,
+    okizemeUnavailable: false,
   };
 }
 
@@ -49,8 +48,7 @@ export const DEFAULT_BRANCH_STATS: ComboBranchStats = {
   overallRating: null,
   isOverallRatingAutoSynced: true,
   plusFrame: null,
-  isThrowRange: false,
-  canOkizeme: false,
+  okizemeUnavailable: false,
   isFavorite: false,
   startHitCondition: null,
   isJustParryStart: false,

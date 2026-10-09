@@ -86,8 +86,7 @@ function finishingMoveOptionOverrides(option: FinishingMoveOption) {
     difficultyRating: option.difficultyRating ?? null,
     overallRating: option.overallRating ?? null,
     plusFrame: option.plusFrame ?? null,
-    isThrowRange: option.isThrowRange ?? false,
-    canOkizeme: option.canOkizeme ?? false,
+    okizemeUnavailable: option.okizemeUnavailable ?? false,
   };
 }
 

@@ -111,6 +111,29 @@ describe('migrateLegacyCharacter（保存済みデータの読み込み時スキ
     expect(branchStats.isDGaugeChangeAutoSynced).toBe(true);
     expect(branchStats.isSaGaugeGainAutoSynced).toBe(true);
   });
+
+  it('旧canOkizeme（起き攻め可能）がtrueの旧データも、意味が反転したokizemeUnavailable（置き攻め不可）へは引き継がずfalse（デフォルト）になる。isThrowRange（投げ間合い）は読み捨てる（2026-10-09の仕様変更）', () => {
+    const legacyRoot = {
+      id: 'root',
+      moveName: '中攻撃',
+      attributes: [],
+      specialNote: '',
+      createdBy: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      children: [],
+      // isThrowRange/canOkizeme廃止前の旧branchStats。canOkizeme: trueのまま単純に
+      // okizemeUnavailableへ流用すると「可能」が「不可」に意味反転してしまうため、
+      // 引き継がずデフォルト値(false)になることを確認する
+      branchStats: { isThrowRange: true, canOkizeme: true },
+    } as unknown as MoveNode;
+    const character = makeMinimalCharacter([{ id: 't1', label: '中攻撃', root: legacyRoot }]);
+
+    const migrated = migrateLegacyCharacter(character);
+    const branchStats = migrated.comboTrees[0].root.branchStats!;
+
+    expect(branchStats.okizemeUnavailable).toBe(false);
+    expect(branchStats).not.toHaveProperty('isThrowRange');
+  });
 });
 
 describe('restoreCharacters', () => {
@@ -1076,8 +1099,7 @@ describe('一致箇所への一括反映機能', () => {
       overallRating: null,
       isOverallRatingAutoSynced: true,
       plusFrame: null,
-      isThrowRange: false,
-      canOkizeme: false,
+      okizemeUnavailable: false,
       isFavorite: false,
       startHitCondition: null,
       isJustParryStart: false,

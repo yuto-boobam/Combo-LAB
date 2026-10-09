@@ -193,8 +193,11 @@ export type FinishingMoveOption = {
   overallRating?: Rating5 | null;
   isOverallRatingAutoSynced?: boolean;
   plusFrame?: number | null;
-  isThrowRange?: boolean;
-  canOkizeme?: boolean;
+  // 置き攻めライブラリ（Character.okizemeTrees）からの選択を不可にするか。同じ有利フレームでも
+  // 間合いが異なり一律には選べないため、自動選択ではなく手動の除外フラグとして持つ
+  // （2026-10-09ユーザー要望で「起き攻め可能」から反転・改名。選択UI自体はPhase 2で実装予定で、
+  // 現時点ではこのフラグは連動先が無い）
+  okizemeUnavailable?: boolean;
 };
 
 export type ComboBranchStats = {
@@ -251,8 +254,11 @@ export type ComboBranchStats = {
   // プリセットは持たずコンボの枝ごとに都度手入力する（2026-09-29ユーザー要望で
   // 技データ側のgroundPlusFrame/airPlusFrameおよびそれを参照する仕組みを廃止）
   plusFrame: number | null;
-  isThrowRange: boolean;
-  canOkizeme: boolean;
+  // 置き攻めライブラリ（Character.okizemeTrees）からの選択を不可にするか。同じ有利フレームでも
+  // 間合いが異なり一律には選べないため、自動選択ではなく手動の除外フラグとして持つ
+  // （2026-10-09ユーザー要望で「起き攻め可能」から反転・改名。選択UI自体はPhase 2で実装予定で、
+  // 現時点ではこのフラグは連動先が無い）
+  okizemeUnavailable: boolean;
 
   /**
    * この枝（コンボ、またはグループ化された連携の締め）をお気に入り登録したか。
