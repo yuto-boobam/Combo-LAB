@@ -4,10 +4,18 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { BranchStartHitCondition, ComboBranchStats, FinishingMoveOption, Rating5 } from '../../types';
+import type {
+  BranchStartHitCondition,
+  ComboBranchStats,
+  FinishingMoveOption,
+  OkizemeTree,
+  Rating5,
+} from '../../types';
 import type { DamageBreakdown, DamageBreakdownEntry, GaugeStep, OdLevelConstraint } from '../../utils/comboGaugeCalc';
 import { DEFAULT_BRANCH_STATS, createDefaultFinishingMoveOption } from '../../utils/branchStatsDefaults';
 import { calculateWeightedOverallRating } from '../../utils/overallRating';
+import { findNodeInOkizemeTrees } from '../../utils/okizemeTreeSearch';
+import { OkizemeLibraryPicker } from './OkizemeLibraryPicker';
 import {
   expandStarterMoveOptions,
   parseStarterMoveChain,
@@ -91,6 +99,15 @@ type Props = {
   // 「コンボの情報」欄は初見の情報量を減らす目的で使う（呼び出し側のSideDrawerPanel.tsxが
   // characterIdで判定して渡す。2026-08-27ユーザー指定）
   hideEmptyFields?: boolean;
+  // このノードが「コンボ終了」属性を持ち、かつこの後にもノードが続いている場合のみtrue。
+  // 「起き攻め内容」評価は、起き攻めを挟んで2本目のコンボへ繋がる場面でのみ意味を持つため、
+  // この条件の時だけ表示する（2026-10-09ユーザー要望。呼び出し側のSideDrawerPanel.tsxが
+  // 選択中ノードのattributes/childrenから判定して渡す）
+  okizemeRatingApplicable?: boolean;
+  // 置き攻めライブラリ（Character.okizemeTrees）全体。「普通の置き攻め」選択時の
+  // OkizemeLibraryPickerと、選んだノードのevaluationRatingをokizemeRatingへ同期する処理で使う
+  // （2026-10-09ユーザー要望）。呼び出し側のSideDrawerPanel.tsxがmoveListと同じ要領で渡す
+  okizemeTrees?: OkizemeTree[];
   // root（始動技）がMoveNode.startingMoveOptionsを持つ「汎用コンボ」の場合にのみ渡される
   // 候補一覧。渡された場合、この枝で実際に使った始動技を選ばせるUIを表示する
   // （選ぶまではダメージ・ゲージの自動計算が行われない。src/utils/comboGaugeCalc.ts参照）
@@ -163,6 +180,8 @@ export function BranchStatsEditor({
   odUsagesOnPath = [],
   onChangeOdUsage,
   hideEmptyFields = false,
+  okizemeRatingApplicable = false,
+  okizemeTrees = [],
   starterMoveOptions = [],
   starterMoveCancelInfo = null,
 }: Props) {
@@ -276,6 +295,29 @@ export function BranchStatsEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readOnly, satisfiesRequirement, effectiveRequiredCondition]);
 
+  // 「普通の置き攻め」選択時、ライブラリ側で選んだノード本体。見つからない（削除済み等）場合はnull
+  const linkedOkizemeEntry = useMemo(
+    () =>
+      stats.linkedOkizemeNodeRef
+        ? findNodeInOkizemeTrees(okizemeTrees, stats.linkedOkizemeNodeRef.nodeId)
+        : null,
+    [stats.linkedOkizemeNodeRef, okizemeTrees],
+  );
+
+  // isOkizemeFromLibraryがtrueかつライブラリ側のノードを選んでいる間、okizemeRatingはそのノードの
+  // evaluationRatingへ常に追従する（片方向の同期。overallRatingの自動計算と違い手動上書きは
+  // 許さない）。何も選んでいない間は、直前まで手入力していた評価をそのまま残す
+  // （2026-10-09ユーザー指定：チェックを入れた瞬間に評価が消えるのは避けたい）
+  useEffect(() => {
+    if (readOnly) return;
+    if (!stats.isOkizemeFromLibrary) return;
+    if (!stats.linkedOkizemeNodeRef) return;
+    const nextRating = linkedOkizemeEntry?.node.stats.evaluationRating ?? null;
+    if (stats.okizemeRating === nextRating) return;
+    update({ okizemeRating: nextRating });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readOnly, stats.isOkizemeFromLibrary, stats.linkedOkizemeNodeRef, linkedOkizemeEntry, stats.okizemeRating]);
+
   // 総合評価は、他の6項目（ダメージ/Dゲージ/SAゲージ/運び/起き攻め内容/難易度）からの
   // 加重平均（src/utils/overallRating.ts）に、isOverallRatingAutoSynced（既定true）が
   // trueの間、常に追従させる（damage等の4欄と同じ考え方。2026-10-02ユーザー要望：
@@ -302,10 +344,11 @@ export function BranchStatsEditor({
       stats.dGaugeRating,
       stats.saGaugeRating,
       stats.carryRating,
-      stats.okizemeRating,
       stats.difficultyRating,
     ].some((rating) => rating !== null);
   const showOverallRating = !hideEmptyFields || stats.overallRating !== null;
+  const showOkizemeRatingField =
+    okizemeRatingApplicable && (!hideEmptyFields || stats.okizemeRating !== null);
   const showOkizemeUnavailable = !hideEmptyFields || stats.okizemeUnavailable;
   const showStartCondition =
     !hideEmptyFields ||
@@ -591,19 +634,68 @@ export function BranchStatsEditor({
             compact
           />
           <RatingField
-            label="起き攻め内容"
-            value={stats.okizemeRating}
-            onChange={(next) => update({ okizemeRating: next })}
-            disabled={readOnly}
-            compact
-          />
-          <RatingField
             label="難易度"
             value={stats.difficultyRating}
             onChange={(next) => update({ difficultyRating: next })}
             disabled={readOnly}
             compact
           />
+        </div>
+      )}
+
+      {/* 起き攻めを挟んで2本目のコンボへ繋がる場面（コンボ終了属性＋この後にもノードが続く）
+          でのみ表示する（2026-10-09ユーザー要望）。「普通」＝置き攻めライブラリから選ぶ
+          （evaluationRatingへ自動追従）、「特別」＝このコンボ木自身の続きノードが起き攻め
+          そのもので、従来通り手入力する */}
+      {showOkizemeRatingField && (
+        <div style={{ display: 'grid', gap: 8 }}>
+          <label style={styles.checkboxRow}>
+            <input
+              type="checkbox"
+              checked={stats.isOkizemeFromLibrary}
+              disabled={readOnly}
+              onChange={(event) => update({ isOkizemeFromLibrary: event.target.checked })}
+            />
+            普通の置き攻め（置き攻めライブラリから選ぶ）
+          </label>
+
+          {stats.isOkizemeFromLibrary ? (
+            <>
+              <span style={styles.requiredHint}>
+                有利フレームは上の「プラスフレーム」欄をそのまま使います。下から対応する起き攻めを選んでください
+              </span>
+              <OkizemeLibraryPicker
+                okizemeTrees={okizemeTrees}
+                value={stats.linkedOkizemeNodeRef}
+                onChange={(next) => update({ linkedOkizemeNodeRef: next })}
+                readOnly={readOnly}
+              />
+              {stats.linkedOkizemeNodeRef && !linkedOkizemeEntry && (
+                <span style={styles.requiredHint}>
+                  選択していた起き攻めがライブラリから削除されています。選び直してください
+                </span>
+              )}
+              <div style={styles.ratingGrid}>
+                <RatingField
+                  label="起き攻め内容（ライブラリと連動中）"
+                  value={stats.okizemeRating}
+                  onChange={() => {}}
+                  disabled
+                  compact
+                />
+              </div>
+            </>
+          ) : (
+            <div style={styles.ratingGrid}>
+              <RatingField
+                label="起き攻め内容"
+                value={stats.okizemeRating}
+                onChange={(next) => update({ okizemeRating: next })}
+                disabled={readOnly}
+                compact
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -912,9 +1004,10 @@ function DamageFormulaBreakdown({
 }
 
 // 「コンボ終了」で区切られた、末端ノードより前の1区間ぶんの読み取り専用ブロック
-// （ラベル＋合計ダメージ＋開閉式の「計算式」。中身はDamageFormulaBreakdownを再利用）。
-// 現在の区間のダメージ欄（NumberField）と違い編集はできない
-// （その区間自身のノードを選べば、そちらの「コンボの情報」欄から編集できるため）
+// （ダメージ欄＋開閉式の「計算式」。中身はDamageFormulaBreakdownを再利用）。
+// 現在の区間のダメージ欄と見た目を揃えるため同じNumberFieldを使うが、readOnlyにして
+// 編集はできないようにする（その区間自身のノードを選べば、そちらの「コンボの情報」欄から
+// 編集できるため。2026-10-09ユーザー指摘：現在の区間と見た目の統一感が無かった不具合を修正）
 function PriorComboSegmentBlock({
   label,
   breakdown,
@@ -928,10 +1021,7 @@ function PriorComboSegmentBlock({
 
   return (
     <div style={{ display: 'grid', gap: 6 }}>
-      <div style={styles.priorComboHeader}>
-        <span>{label}</span>
-        <span style={styles.priorComboDamage}>{breakdown.total}</span>
-      </div>
+      <NumberField label={label} value={breakdown.total} onChange={() => {}} readOnly />
       <button type="button" className="btn-ghost" style={styles.formulaToggle} onClick={() => setIsOpen((open) => !open)}>
         <span>計算式</span>
         <span style={{ ...styles.formulaToggleChevron, transform: isOpen ? 'rotate(180deg)' : 'none' }}>⌄</span>
@@ -1366,20 +1456,6 @@ const styles: Record<string, CSSProperties> = {
     margin: '2px 0',
     // 通常のvar(--border)よりも一段明るい区切り線用の色（見出し無しでも区切りが目立つように）
     background: 'var(--border-hover)',
-  },
-  // コンボ終了で区切られた、末端ノードより前の区間（PriorComboSegmentBlock）のラベル行
-  priorComboHeader: {
-    display: 'flex',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    fontSize: 11,
-    fontWeight: 800,
-    color: 'var(--text-secondary)',
-  },
-  priorComboDamage: {
-    fontSize: 15,
-    fontWeight: 800,
-    color: 'var(--text-primary)',
   },
   // 計算式の内訳表示（元は調査用のデバッグ表示だったが、計算根拠を見せる機能として
   // 「計算式」ボタンの開閉式に変更した。2026-08-26ユーザー指定）。当初の赤枠・赤文字は

@@ -37,6 +37,8 @@ function makeBranchStats(overrides: Partial<ComboBranchStats> = {}): ComboBranch
     saGaugeRating: null,
     carryRating: null,
     okizemeRating: null,
+    isOkizemeFromLibrary: false,
+    linkedOkizemeNodeRef: null,
     difficultyRating: null,
     overallRating: null,
     isOverallRatingAutoSynced: true,

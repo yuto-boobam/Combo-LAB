@@ -44,6 +44,8 @@ export const DEFAULT_BRANCH_STATS: ComboBranchStats = {
   saGaugeRating: null,
   carryRating: null,
   okizemeRating: null,
+  isOkizemeFromLibrary: false,
+  linkedOkizemeNodeRef: null,
   difficultyRating: null,
   overallRating: null,
   isOverallRatingAutoSynced: true,

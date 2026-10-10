@@ -162,6 +162,11 @@ function migrateComboBranchStats(stats: ComboBranchStats): ComboBranchStats {
     startingMoveNames,
     finishingMoveOptions,
     okizemeUnavailable: typeof legacy.okizemeUnavailable === 'boolean' ? legacy.okizemeUnavailable : false,
+    // 2026-10-09追加。旧データは持たないフィールドのため、非オプショナル型でも実際には
+    // undefinedになり得る。isOkizemeFromLibraryのデフォルトはfalse（＝従来通りの「特別」挙動）
+    isOkizemeFromLibrary:
+      typeof legacy.isOkizemeFromLibrary === 'boolean' ? legacy.isOkizemeFromLibrary : false,
+    linkedOkizemeNodeRef: legacy.linkedOkizemeNodeRef ?? null,
     isDamageAutoSynced:
       typeof legacy.isDamageAutoSynced === 'boolean' ? legacy.isDamageAutoSynced : stats.damage === null,
     isOpponentDGaugeChipAutoSynced:

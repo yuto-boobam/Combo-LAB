@@ -234,8 +234,28 @@ export type ComboBranchStats = {
   saGaugeRating: Rating5 | null;
   /** 相手を画面端まで運べるか・運びやすさの評価（コーナーキャリー） */
   carryRating: Rating5 | null;
-  /** この枝(コンボ)の後に続く起き攻めの内容の評価（2026-08-30ユーザー要望で追加） */
+  /**
+   * この枝(コンボ)の後に続く起き攻めの内容の評価（2026-08-30ユーザー要望で追加）。
+   * 「コンボ終了」属性を持ち、かつこの後にもノードが続いている場合（起き攻めを挟んで
+   * 2本目のコンボへ繋がる場面）にのみ編集UIに表示する（2026-10-09ユーザー要望で条件を限定。
+   * それ以外の通常の締めでは、起き攻めの内容自体は置き攻めライブラリ側で管理する）
+   */
   okizemeRating: Rating5 | null;
+  /**
+   * okizemeRatingが何に由来するか。false（デフォルト）＝「特別」。このコンボ木自身の
+   * 続きノードが起き攻めそのものであり、okizemeRatingは引き続き手入力。
+   * true＝「普通」。置き攻めライブラリの特定ノード(linkedOkizemeNodeRef)を選び、
+   * okizemeRatingはそのノードのstats.evaluationRatingへ常に追従する（読み取り専用。
+   * 手動上書きは許さない片方向の同期）（2026-10-09ユーザー要望：Phase 2の一部）
+   */
+  isOkizemeFromLibrary: boolean;
+  /**
+   * isOkizemeFromLibraryがtrueの時だけ使う、置き攻めライブラリ側の参照先。
+   * 「有利フレーム」は新規フィールドを作らず、既存のComboBranchStats.plusFrame
+   * （このノード自身の「プラスフレーム」欄）をそのまま使う。参照先がライブラリから
+   * 削除された場合はfindNodeInOkizemeTreesがnullを返し、okizemeRatingはnullへ同期される
+   */
+  linkedOkizemeNodeRef: { treeId: string; nodeId: string } | null;
   /** この枝(コンボ)の難易度の評価（2026-08-30ユーザー要望で追加。5＝簡単、1＝難しい。
    * 他の評価項目と同じ「5が良い」向きで統一されているため、総合評価の加重平均に
    * そのまま（向きを反転せずに）含められる） */

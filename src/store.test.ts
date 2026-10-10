@@ -134,6 +134,50 @@ describe('migrateLegacyCharacter（保存済みデータの読み込み時スキ
     expect(branchStats.okizemeUnavailable).toBe(false);
     expect(branchStats).not.toHaveProperty('isThrowRange');
   });
+
+  it('isOkizemeFromLibrary/linkedOkizemeNodeRefを持たない旧データは、false/nullのデフォルト（＝従来通りの「特別」扱い）に補正される（2026-10-09追加）', () => {
+    const legacyRoot = {
+      id: 'root',
+      moveName: '中攻撃',
+      attributes: [],
+      specialNote: '',
+      createdBy: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      children: [],
+      branchStats: { damage: 1000 }, // isOkizemeFromLibrary/linkedOkizemeNodeRefを一切持たない旧データ
+    } as unknown as MoveNode;
+    const character = makeMinimalCharacter([{ id: 't1', label: '中攻撃', root: legacyRoot }]);
+
+    const migrated = migrateLegacyCharacter(character);
+    const branchStats = migrated.comboTrees[0].root.branchStats!;
+
+    expect(branchStats.isOkizemeFromLibrary).toBe(false);
+    expect(branchStats.linkedOkizemeNodeRef).toBeNull();
+  });
+
+  it('isOkizemeFromLibrary/linkedOkizemeNodeRefを既に持つデータはそのまま通す', () => {
+    const legacyRoot = {
+      id: 'root',
+      moveName: '中攻撃',
+      attributes: [],
+      specialNote: '',
+      createdBy: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      children: [],
+      branchStats: {
+        damage: 1000,
+        isOkizemeFromLibrary: true,
+        linkedOkizemeNodeRef: { treeId: 'tree1', nodeId: 'node1' },
+      },
+    } as unknown as MoveNode;
+    const character = makeMinimalCharacter([{ id: 't1', label: '中攻撃', root: legacyRoot }]);
+
+    const migrated = migrateLegacyCharacter(character);
+    const branchStats = migrated.comboTrees[0].root.branchStats!;
+
+    expect(branchStats.isOkizemeFromLibrary).toBe(true);
+    expect(branchStats.linkedOkizemeNodeRef).toEqual({ treeId: 'tree1', nodeId: 'node1' });
+  });
 });
 
 describe('restoreCharacters', () => {
@@ -1095,6 +1139,8 @@ describe('一致箇所への一括反映機能', () => {
       saGaugeRating: null,
       carryRating: null,
       okizemeRating: null,
+      isOkizemeFromLibrary: false,
+      linkedOkizemeNodeRef: null,
       difficultyRating: null,
       overallRating: null,
       isOverallRatingAutoSynced: true,

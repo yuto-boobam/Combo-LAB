@@ -724,6 +724,9 @@ function ReadOnlyNodeView({
   const moveList = useAppStore(
     (state) => state.characters.find((item) => item.id === characterId)?.moveList ?? [],
   );
+  const okizemeTrees = useAppStore(
+    (state) => state.characters.find((item) => item.id === characterId)?.okizemeTrees ?? [],
+  );
 
   if (!selectedNode) {
     return (
@@ -743,12 +746,18 @@ function ReadOnlyNodeView({
   const requiredStartHitCondition = root
     ? calculateRequiredStartHitCondition(root, selectedNode.id)
     : null;
-  const priorComboSegments =
+  const comboDamageSegments =
     root && showStats
       ? (calculateAllComboDamageSegments(characterId, moveStatsDatabase, moveList, root, selectedNode.id) ?? [])
-          .slice(0, -1)
-          .filter((segment): segment is DamageBreakdown => segment !== null)
       : [];
+  const priorComboSegments = comboDamageSegments
+    .slice(0, -1)
+    .filter((segment): segment is DamageBreakdown => segment !== null);
+  // 「起き攻め内容」評価は、起き攻めを挟んで2本目（以降）のコンボへ繋がる場面（経路上に
+  // コンボ終了で区切られた前の区間がある場合）でのみ意味を持つ（2026-10-09ユーザー要望）。
+  // comboEndノード自身ではなく、そこから後に続くノード側（区間が2つ以上に分かれた側）で
+  // 表示する（2026-10-09ユーザー指摘：comboEndノード自身を選んだ時には出ない不具合を修正）
+  const okizemeRatingApplicable = comboDamageSegments.length > 1;
   const finishingSuperArtMove = findFinishingSuperArtMove(moveList, selectedNode.moveName);
   const finishingMoveOptionPreviews =
     root && showStats
@@ -790,6 +799,8 @@ function ReadOnlyNodeView({
             priorComboSegments={priorComboSegments}
             finishingSuperArtMove={finishingSuperArtMove}
             finishingMoveOptionPreviews={finishingMoveOptionPreviews}
+            okizemeRatingApplicable={okizemeRatingApplicable}
+            okizemeTrees={okizemeTrees}
             odUsagesOnPath={odNodesOnPath.map(({ node, constraint }) => ({
               nodeId: node.id,
               label: node.displayName ?? node.moveName,
@@ -1006,6 +1017,9 @@ function NodeEditor({
   const moveList = useAppStore(
     (state) => state.characters.find((item) => item.id === characterId)?.moveList ?? [],
   );
+  const okizemeTrees = useAppStore(
+    (state) => state.characters.find((item) => item.id === characterId)?.okizemeTrees ?? [],
+  );
   const startCopyMode = useAppStore((state) => state.startCopyMode);
   const startGroupMode = useAppStore((state) => state.startGroupMode);
   const startMatchMode = useAppStore((state) => state.startMatchMode);
@@ -1121,11 +1135,16 @@ function NodeEditor({
   // 「コンボ終了」で区切られた、このノードより前の区間（1本目・2本目…のコンボ）の
   // ダメージ内訳。最後の区間（=damageBreakdown・autoDamageが表す「現在のコンボ」）は
   // 含めない（BranchStatsEditor側で二重表示にならないよう除く）
-  const priorComboSegments = (
-    calculateAllComboDamageSegments(characterId, moveStatsDatabase, moveList, root, selectedNode.id) ?? []
-  )
+  const comboDamageSegments =
+    calculateAllComboDamageSegments(characterId, moveStatsDatabase, moveList, root, selectedNode.id) ?? [];
+  const priorComboSegments = comboDamageSegments
     .slice(0, -1)
     .filter((segment): segment is DamageBreakdown => segment !== null);
+  // 「起き攻め内容」評価は、起き攻めを挟んで2本目（以降）のコンボへ繋がる場面（経路上に
+  // コンボ終了で区切られた前の区間がある場合）でのみ意味を持つ（2026-10-09ユーザー要望）。
+  // comboEndノード自身ではなく、そこから後に続くノード側（区間が2つ以上に分かれた側）で
+  // 表示する（2026-10-09ユーザー指摘：comboEndノード自身を選んだ時には出ない不具合を修正）
+  const okizemeRatingApplicable = comboDamageSegments.length > 1;
   const requiredStartHitCondition = calculateRequiredStartHitCondition(root, selectedNode.id);
   const finishingSuperArtMove = findFinishingSuperArtMove(moveList, selectedNode.moveName);
   const finishingMoveOptionPreviews = buildFinishingMoveOptionPreviews(
@@ -1282,6 +1301,8 @@ function NodeEditor({
             showFormulaExplanation={characterId === TUTORIAL_CHARACTER_ID}
             finishingSuperArtMove={finishingSuperArtMove}
             finishingMoveOptionPreviews={finishingMoveOptionPreviews}
+            okizemeRatingApplicable={okizemeRatingApplicable}
+            okizemeTrees={okizemeTrees}
             odUsagesOnPath={odNodesOnPath.map(({ node, constraint }) => ({
               nodeId: node.id,
               label: node.displayName ?? node.moveName,
