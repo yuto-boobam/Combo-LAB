@@ -12,8 +12,8 @@ dist
 dist-ssr
 *.local
 
-# Claude作業中の変更履歴メモ（コミットしない。ユーザー指示：2026-10-07）
-LOCAL_CHANGES.md
+# Claude作業中の変更履歴メモ（コミットしない。ユーザー指示：2026-10-07、2026-10-09にJSON化）
+LOCAL_CHANGES.json
 
 # Editor directories and files
 .vscode/*
