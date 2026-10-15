@@ -79,6 +79,7 @@ export function createInitialCharacterRoster(): Character[] {
     comboTrees: [],
     namedComboGroups: [],
     okizemeTrees: [],
+    namedOkizemeGroups: [],
     createdBy: '',
     createdAt: now,
     updatedAt: now,
