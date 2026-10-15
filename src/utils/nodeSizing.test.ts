@@ -52,9 +52,17 @@ describe('nodeWidthFor', () => {
     expect(twoLines).toBeLessThan(oneLine);
   });
 
-  it('特殊記入(specialNote)があるノードは、可変後の幅にさらに追加幅が乗る', () => {
+  it('実キャラのノードは、特殊記入(specialNote)があっても常時テキスト表示をしない（ノード全体のホバーで見せるため）ので追加幅は乗らない（2026-10-13ユーザー要望：ディレイに限らず常時表示は不要）', () => {
     const withoutNote = nodeWidthFor(makeNode({ moveName: 'ODグラン・フェッチ' }));
     const withNote = nodeWidthFor(makeNode({ moveName: 'ODグラン・フェッチ', specialNote: 'ディレイ2F' }));
+    expect(withNote).toBe(withoutNote);
+  });
+
+  it('チュートリアル用ノードは、specialNoteを引き続き常時テキストで表示するため追加幅が乗る', () => {
+    const withoutNote = nodeWidthFor(makeNode({ id: 'tut-node-1', moveName: 'ODグラン・フェッチ' }));
+    const withNote = nodeWidthFor(
+      makeNode({ id: 'tut-node-1', moveName: 'ODグラン・フェッチ', specialNote: 'ディレイ2F' }),
+    );
     expect(withNote).toBeGreaterThan(withoutNote);
   });
 

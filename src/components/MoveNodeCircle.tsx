@@ -6,11 +6,7 @@
 
 import { Fragment, type CSSProperties } from 'react';
 import type { MoveNode } from '../types';
-import {
-  resolveNodeVisualStyle,
-  NODE_BODY_COLOR_VAR,
-  NODE_BORDER_COLOR_VAR,
-} from '../utils/nodeVisualStyle';
+import { resolveNodeVisualStyle, NODE_BODY_COLOR_VAR, NODE_BORDER_COLOR_VAR } from '../utils/nodeVisualStyle';
 import {
   CORNER_FOLD_EXTRA_WIDTH_PER_BADGE,
   CORNER_FOLD_SIZE,
@@ -285,6 +281,11 @@ export function MoveNodeCircle({
   return (
     <div
       id={`node-${node.id}`}
+      // specialNote（詳細記入。ディレイ/状況限で共用）は、技名などの他の要素にカーソルが
+      // 乗っていない間はこのノード全体のホバーで見せる（チュートリアル用ノードは別途
+      // 常時テキストでも表示するため、内容は重複するが実害はない。2026-10-13ユーザー要望：
+      // ディレイに限らず、詳細記入の内容を常にホバーで見られるようにしたい）
+      title={node.specialNote || undefined}
       onMouseDown={(event) => {
         if (isRoot || readOnly || isDisabledMode) return;
         onDragMouseDown?.(event);
@@ -467,25 +468,23 @@ export function MoveNodeCircle({
         {applyManualLineBreaks(displayLabel)}
       </span>
 
-      {node.specialNote && (
+      {/* 実キャラのノードは、specialNoteを常時テキストでは出さずノード全体のホバー
+          （上のtitle属性）だけで見せる（2026-10-13ユーザー要望：ディレイに限らず、詳細記入
+          の内容は常に見えている必要は無く、ホバーで見られれば十分）。チュートリアル用
+          ノードだけは、ホバーに気付けない初見の人向けの説明文のため、引き続き常時テキストで
+          折り返して全文見せる */}
+      {node.specialNote && isTutorialNode(node) && (
         <span
           style={{
             // デフォルトズームを100%→75%に下げた分を考慮しつつ、大きすぎると
             // 幅に収まらずすぐ省略記号(…)で見切れてしまうため、8pxと12pxの間で調整
             // （ユーザー確認済み）。あわせてこの特殊記入があるノードだけ横幅を広げている
-            // （nodeWidthFor参照）。チュートリアル用ノードだけは説明文が長めなため、
-            // 省略せず折り返して全文見せる（実キャラのノードは従来通り1行で省略表示）
+            // （nodeWidthFor参照）
             fontSize: 10,
             color: 'var(--text-secondary)',
             marginTop: 1,
             maxWidth: '100%',
-            ...(isTutorialNode(node)
-              ? { overflowWrap: 'break-word' as const }
-              : {
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }),
+            overflowWrap: 'break-word' as const,
           }}
           title={node.specialNote}
         >

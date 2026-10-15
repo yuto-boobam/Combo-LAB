@@ -148,7 +148,11 @@ export function nodeWidthFor(
   node: Pick<MoveNode, 'specialNote' | 'id' | 'moveName' | 'displayName' | 'attributes'>,
 ): number {
   const dynamicBase = estimateNodeWidthForLabel(resolveDisplayLabel(node));
-  const withSpecialNote = node.specialNote ? dynamicBase + SPECIAL_NOTE_EXTRA_WIDTH : dynamicBase;
+  // 実キャラのノードはspecialNoteを常時テキストで出さずホバーだけで見せるため、横幅を
+  // 広げる必要が無い（MoveNodeCircle.tsx参照）。チュートリアル用ノードだけは引き続き
+  // 常時テキストで表示するため、その分の幅をここで確保する
+  const withSpecialNote =
+    node.specialNote && isTutorialNode(node) ? dynamicBase + SPECIAL_NOTE_EXTRA_WIDTH : dynamicBase;
   const base = withSpecialNote + countCornerFolds(node.attributes) * CORNER_FOLD_EXTRA_WIDTH_PER_BADGE;
   return isTutorialNode(node) ? base + TUTORIAL_NODE_EXTRA_WIDTH : base;
 }
