@@ -4,31 +4,41 @@
 // ズームのscale transform、サイドドロワーの開閉）と同じ考え方で作る。ヘッダー・
 // ズーム状態・ドロワー開閉状態はComboTreePage側から渡され、コンボ表示と共通
 // （2026-10-09ユーザー指摘：木の中身（キャンバス・ドロワーの中の編集フォーム）だけが
-// 変わる見た目にしたい）。名前付きグループ・コピー/グループ化モード・パン（ドラッグでの
-// 画面移動）・開閉アニメーションなどコンボ側の高度な機能は持たないシンプルな作り
-// （Phase 1のスコープ）。1キャラが複数の置き攻め木を持てるが、コンボのように全木を
-// 縦に並べて同時表示はせず、タブで1本だけを選んで表示する（置き攻め木はコンボほど
-// 多数にならない想定のため）。
+// 変わる見た目にしたい）。名前付きグループ機能はコンボ側と同じ考え方で実装している
+// （2026-10-13ユーザー要望）。コピー/グループ化モード・パン（ドラッグでの画面移動）・
+// 開閉アニメーションなど、それ以外のコンボ側の高度な機能は引き続き持たないシンプルな作り。
+// 1キャラが複数の置き攻め木を持てるが、コンボのように全木を縦に並べて同時表示はせず、
+// タブで1本だけを選んで表示する（置き攻め木はコンボほど多数にならない想定のため）。
 
 import { useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useAppStore } from '../../store';
-import type { OkizemeNode, OkizemeTree } from '../../types';
+import type { NamedComboGroup, OkizemeNode, OkizemeTree } from '../../types';
 import {
   computeTreeLayout,
   useNodeHeights,
   ConnectionsOverlay,
+  buildOkizemeGroupView,
   type TreeColumn,
 } from '../../lib/tree';
 import { TREE_LAYOUT_CONFIG, CANVAS_PADDING, DRAWER_WIDTH } from '../../pages/ComboTreePage.config';
 import { okizemeNodeWidthFor } from '../../utils/okizemeNodeSizing';
+import { GROUP_PILL_WIDTH } from '../../utils/nodeSizing';
+import { findNodeInOkizemeTrees } from '../../utils/okizemeTreeSearch';
 import { OkizemeNodeCircle } from './OkizemeNodeCircle';
 import { OkizemeSideDrawerPanel } from './OkizemeSideDrawerPanel';
+import { GroupPillNode } from '../GroupPillNode';
 
-/** 木を辿って、ノードIDごとのラベル実測幅を集める（computeTreeLayoutのwidths引数用） */
-function collectOkizemeNodeWidths(node: OkizemeNode, widths: Record<string, number>): void {
-  widths[node.id] = okizemeNodeWidthFor(node);
-  for (const child of node.children) collectOkizemeNodeWidths(child, widths);
+/** 木を辿って、ノードIDごとのラベル実測幅を集める（computeTreeLayoutのwidths引数用）。
+ * pillIdsに含まれるノードは折りたたみピル表示になるため、GROUP_PILL_WIDTH（固定幅）を使う
+ * （ComboTreePage.tsxのcollectNodeWidthsと同じ考え方） */
+function collectOkizemeNodeWidths(
+  node: OkizemeNode,
+  widths: Record<string, number>,
+  pillIds?: Set<string>,
+): void {
+  widths[node.id] = pillIds?.has(node.id) ? GROUP_PILL_WIDTH : okizemeNodeWidthFor(node);
+  for (const child of node.children) collectOkizemeNodeWidths(child, widths, pillIds);
 }
 
 const EMPTY_COLLAPSED_SET = new Set<string>();
@@ -36,32 +46,102 @@ const EMPTY_COLLAPSED_SET = new Set<string>();
 type Props = {
   characterId: string;
   okizemeTrees: OkizemeTree[];
+  namedOkizemeGroups: NamedComboGroup[];
   isReadOnly: boolean;
   zoom: number;
   isDrawerOpen: boolean;
 };
 
-export function OkizemeTreeView({ characterId, okizemeTrees, isReadOnly, zoom, isDrawerOpen }: Props) {
+export function OkizemeTreeView({
+  characterId,
+  okizemeTrees,
+  namedOkizemeGroups,
+  isReadOnly,
+  zoom,
+  isDrawerOpen,
+}: Props) {
   const selectedNodeId = useAppStore((state) => state.selectedNodeId);
   const selectNode = useAppStore((state) => state.selectNode);
   const moveOkizemeTree = useAppStore((state) => state.moveOkizemeTree);
   const deleteOkizemeTree = useAppStore((state) => state.deleteOkizemeTree);
   const renameOkizemeTree = useAppStore((state) => state.renameOkizemeTree);
+  const groupModeActive = useAppStore((state) => state.groupModeActive);
+  const groupModeAnchorId = useAppStore((state) => state.groupModeAnchorId);
+  const groupSelectedIds = useAppStore((state) => state.groupSelectedIds);
+  const setGroupModeAnchor = useAppStore((state) => state.setGroupModeAnchor);
+  const setGroupSelectedIds = useAppStore((state) => state.setGroupSelectedIds);
+  const expandedGroupIds = useAppStore((state) => state.expandedGroupIds);
+  const toggleOkizemeGroupExpanded = useAppStore((state) => state.toggleOkizemeGroupExpanded);
 
   const [selectedTreeId, setSelectedTreeId] = useState<string | null>(okizemeTrees[0]?.id ?? null);
   const selectedTree = okizemeTrees.find((tree) => tree.id === selectedTreeId) ?? okizemeTrees[0] ?? null;
 
   const nodeHeights = useNodeHeights(1, 'node-');
 
-  const { layout, columns } = useMemo(() => {
+  const groupNameById = useMemo(
+    () => new Map(namedOkizemeGroups.map((group) => [group.id, group.name])),
+    [namedOkizemeGroups],
+  );
+  const expandedGroupSet = useMemo(() => new Set(expandedGroupIds), [expandedGroupIds]);
+
+  // ── グループ化モード: 起点から分岐のない一本道だけが選択候補になる
+  // （ComboTreePage.tsxと同じ考え方。木をまたいで選べるようokizemeTrees全体から探す）
+  const groupChainIds = useMemo(() => {
+    if (!groupModeAnchorId) return null;
+
+    const anchorNode = findNodeInOkizemeTrees(okizemeTrees, groupModeAnchorId)?.node ?? null;
+    if (!anchorNode) return null;
+
+    const chain: string[] = [];
+    let cursor: OkizemeNode | null = anchorNode;
+    while (cursor) {
+      chain.push(cursor.id);
+      cursor = cursor.children.length === 1 ? cursor.children[0] : null;
+    }
+    return chain;
+  }, [okizemeTrees, groupModeAnchorId]);
+
+  const groupCandidateIds = useMemo(
+    () => (groupChainIds ? new Set(groupChainIds) : null),
+    [groupChainIds],
+  );
+  const groupSelectedSet = useMemo(() => new Set(groupSelectedIds), [groupSelectedIds]);
+
+  const handleNodeClick = (nodeId: string) => {
+    if (groupModeActive) {
+      if (!groupModeAnchorId) {
+        setGroupModeAnchor(nodeId);
+        return;
+      }
+      if (groupChainIds && groupModeAnchorId !== nodeId && groupCandidateIds?.has(nodeId)) {
+        const index = groupChainIds.indexOf(nodeId);
+        setGroupSelectedIds(groupChainIds.slice(1, index + 1));
+      }
+      return;
+    }
+    selectNode(nodeId);
+  };
+
+  const { layout, columns, pillMetaById, expandedGroupStartMetaById } = useMemo(() => {
     if (!selectedTree) {
-      return { layout: { positions: new Map(), dropZones: [], width: 0, height: 0 }, columns: [] as TreeColumn<OkizemeNode>[] };
+      return {
+        layout: { positions: new Map(), dropZones: [], width: 0, height: 0 },
+        columns: [] as TreeColumn<OkizemeNode>[],
+        pillMetaById: new Map(),
+        expandedGroupStartMetaById: new Map(),
+      };
     }
 
-    const nodeWidths: Record<string, number> = {};
-    collectOkizemeNodeWidths(selectedTree.root, nodeWidths);
-    const layout = computeTreeLayout(
+    const { viewRoot, pillMetaById, expandedGroupStartMetaById } = buildOkizemeGroupView(
       selectedTree.root,
+      groupNameById,
+      expandedGroupSet,
+    );
+
+    const nodeWidths: Record<string, number> = {};
+    collectOkizemeNodeWidths(viewRoot, nodeWidths, new Set(pillMetaById.keys()));
+    const layout = computeTreeLayout(
+      viewRoot,
       EMPTY_COLLAPSED_SET,
       nodeHeights,
       TREE_LAYOUT_CONFIG,
@@ -74,10 +154,10 @@ export function OkizemeTreeView({ characterId, okizemeTrees, isReadOnly, zoom, i
       columns.push({ parentId: node.id, nodes: node.children, depth });
       for (const child of node.children) visit(child, depth + 1);
     };
-    visit(selectedTree.root, 0);
+    visit(viewRoot, 0);
 
-    return { layout, columns };
-  }, [selectedTree, nodeHeights]);
+    return { layout, columns, pillMetaById, expandedGroupStartMetaById };
+  }, [selectedTree, nodeHeights, groupNameById, expandedGroupSet]);
 
   return (
     <div className="flex-1 flex overflow-hidden">
@@ -134,15 +214,44 @@ export function OkizemeTreeView({ characterId, okizemeTrees, isReadOnly, zoom, i
                   <ConnectionsOverlay columns={columns} zoom={zoom} layout={layout} />
 
                   {(() => {
-                    const rootPos = layout.positions.get(selectedTree.root.id);
+                    const rootId = selectedTree.root.id;
+                    const rootPos = layout.positions.get(rootId);
                     if (!rootPos) return null;
+                    const rootPillMeta = pillMetaById.get(rootId);
                     return (
-                      <PositionedNode x={rootPos.x} y={rootPos.y} width={okizemeNodeWidthFor(selectedTree.root)}>
-                        <OkizemeNodeCircle
-                          node={selectedTree.root}
-                          isSelected={selectedNodeId === selectedTree.root.id}
-                          onClick={() => selectNode(selectedTree.root.id)}
-                        />
+                      <PositionedNode
+                        x={rootPos.x}
+                        y={rootPos.y}
+                        width={rootPillMeta ? GROUP_PILL_WIDTH : okizemeNodeWidthFor(selectedTree.root)}
+                      >
+                        {rootPillMeta ? (
+                          <GroupPillNode
+                            id={rootId}
+                            groupName={rootPillMeta.groupName}
+                            memberCount={rootPillMeta.memberIds.length}
+                            onExpand={() => toggleOkizemeGroupExpanded(rootId)}
+                            readOnly={isReadOnly}
+                            isDisabledByOtherMode={groupModeActive}
+                          />
+                        ) : (
+                          <OkizemeNodeCircle
+                            node={selectedTree.root}
+                            isSelected={selectedNodeId === rootId}
+                            onClick={() => handleNodeClick(rootId)}
+                            isGroupModeActive={groupModeActive && groupModeAnchorId !== null}
+                            isGroupAnchor={groupModeAnchorId === rootId}
+                            isGroupCandidate={groupCandidateIds?.has(rootId) ?? false}
+                            isGroupSelected={groupSelectedSet.has(rootId)}
+                            groupBadge={
+                              expandedGroupStartMetaById.has(rootId)
+                                ? {
+                                    groupName: expandedGroupStartMetaById.get(rootId)!.groupName,
+                                    onCollapse: () => toggleOkizemeGroupExpanded(rootId),
+                                  }
+                                : undefined
+                            }
+                          />
+                        )}
                       </PositionedNode>
                     );
                   })()}
@@ -151,13 +260,42 @@ export function OkizemeTreeView({ characterId, okizemeTrees, isReadOnly, zoom, i
                     column.nodes.map((node) => {
                       const pos = layout.positions.get(node.id);
                       if (!pos) return null;
+                      const pillMeta = pillMetaById.get(node.id);
                       return (
-                        <PositionedNode key={node.id} x={pos.x} y={pos.y} width={okizemeNodeWidthFor(node)}>
-                          <OkizemeNodeCircle
-                            node={node}
-                            isSelected={selectedNodeId === node.id}
-                            onClick={() => selectNode(node.id)}
-                          />
+                        <PositionedNode
+                          key={node.id}
+                          x={pos.x}
+                          y={pos.y}
+                          width={pillMeta ? GROUP_PILL_WIDTH : okizemeNodeWidthFor(node)}
+                        >
+                          {pillMeta ? (
+                            <GroupPillNode
+                              id={node.id}
+                              groupName={pillMeta.groupName}
+                              memberCount={pillMeta.memberIds.length}
+                              onExpand={() => toggleOkizemeGroupExpanded(node.id)}
+                              readOnly={isReadOnly}
+                              isDisabledByOtherMode={groupModeActive}
+                            />
+                          ) : (
+                            <OkizemeNodeCircle
+                              node={node}
+                              isSelected={selectedNodeId === node.id}
+                              onClick={() => handleNodeClick(node.id)}
+                              isGroupModeActive={groupModeActive && groupModeAnchorId !== null}
+                              isGroupAnchor={groupModeAnchorId === node.id}
+                              isGroupCandidate={groupCandidateIds?.has(node.id) ?? false}
+                              isGroupSelected={groupSelectedSet.has(node.id)}
+                              groupBadge={
+                                expandedGroupStartMetaById.has(node.id)
+                                  ? {
+                                      groupName: expandedGroupStartMetaById.get(node.id)!.groupName,
+                                      onCollapse: () => toggleOkizemeGroupExpanded(node.id),
+                                    }
+                                  : undefined
+                              }
+                            />
+                          )}
                         </PositionedNode>
                       );
                     }),

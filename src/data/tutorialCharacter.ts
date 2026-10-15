@@ -112,6 +112,7 @@ export function createTutorialCharacter(): Character {
     // （｜は改行トリガー。2026-08-27ユーザー指定）
     namedComboGroups: [{ id: groupId, name: 'グループ｜共通1->共通2' }],
     okizemeTrees: [],
+    namedOkizemeGroups: [],
     createdBy: '',
     createdAt: now,
     updatedAt: now,

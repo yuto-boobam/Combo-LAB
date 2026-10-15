@@ -39,6 +39,7 @@ import { canEditMoveStatsLocally } from './utils/localEditAccess';
 import { SHOWCASE_CHARACTERS } from './data/comboShowcase';
 import { findNode, buildParentMap, collectGroupChain } from './lib/tree';
 import { findNodeInComboTrees } from './utils/comboTreeSearch';
+import { findNodeInOkizemeTrees } from './utils/okizemeTreeSearch';
 import { collectChain, findMatchingChains } from './utils/chainMatch';
 import { RUSH_HIGHLIGHT_MOVE_NAMES } from './utils/nodeVisualStyle';
 import { markGuestTutorialSeen, clearGuestTutorialSeen } from './utils/guestTutorialSession';
@@ -80,6 +81,8 @@ export function migrateLegacyCharacter(character: Character): Character {
     okizemeTrees: (Array.isArray(character.okizemeTrees) ? character.okizemeTrees : [])
       .map((tree) => normalizeOkizemeTree(tree))
       .filter((tree): tree is OkizemeTree => tree !== null),
+    // namedOkizemeGroups: この機能の実装前に保存されたキャラには存在しない
+    namedOkizemeGroups: Array.isArray(character.namedOkizemeGroups) ? character.namedOkizemeGroups : [],
   };
 }
 
@@ -298,6 +301,7 @@ function normalizeOkizemeNode(node: Partial<OkizemeNode>): OkizemeNode {
     children: Array.isArray(node.children)
       ? node.children.map((child) => normalizeOkizemeNode(child as Partial<OkizemeNode>))
       : [],
+    groupId: typeof node.groupId === 'string' && node.groupId ? node.groupId : undefined,
   };
 }
 
@@ -435,6 +439,11 @@ function normalizeImportedCharacter(imported: Partial<Character>, fallback: Char
           .map((tree) => normalizeOkizemeTree(tree as Partial<OkizemeTree>))
           .filter((tree): tree is OkizemeTree => tree !== null)
       : fallback.okizemeTrees,
+    namedOkizemeGroups: Array.isArray(imported.namedOkizemeGroups)
+      ? imported.namedOkizemeGroups
+          .map((group) => normalizeNamedComboGroup(group as Partial<NamedComboGroup>))
+          .filter((group): group is NamedComboGroup => group !== null)
+      : fallback.namedOkizemeGroups,
     createdBy: typeof imported.createdBy === 'string' ? imported.createdBy : fallback.createdBy,
     createdAt: typeof imported.createdAt === 'string' ? imported.createdAt : fallback.createdAt,
     updatedAt: new Date().toISOString(),
@@ -949,6 +958,23 @@ export type AppState = {
   /** 全グループを畳んだ状態に戻す（キャラクター切り替え時に前のキャラの展開状態が
    * 引き継がれてしまうのを防ぐ用途。expandedGroupIdsはキャラクターをまたぐ共通stateのため） */
   collapseAllGroups: () => void;
+
+  // ── 置き攻め木の名前付きグループ（コンボ側と同じ機能のOkizemeNode向け並行実装。
+  //    groupModeActive等の選択state・6つの操作アクション・expandedGroupIdsはコンボ側と
+  //    共用する（ノードIDのリスト操作だけで木の種類に依存しないため。一度に片方の木しか
+  //    グループ化できない前提とも自然に合う）。実際に木を読み書きする以下の5つだけ、
+  //    OkizemeNode向けに新設する（2026-10-13ユーザー要望） ──
+  /** 確定済みの枝＋今編集中の枝、すべてに名前を付けて確定する。同名の既存グループがあれば使い回す */
+  confirmOkizemeGroupSelection: (characterId: string, name: string) => void;
+  /** 指定ノードを含む「同じgroupIdが連続する区間」全体のグループ化を解除する */
+  ungroupOkizemeNode: (characterId: string, treeId: string, nodeId: string) => void;
+  /** 指定ノードと、その同じgroupIdを持つ子孫だけをグループから切り離す（祖先は解除しない） */
+  detachOkizemeNodeFromGroup: (characterId: string, treeId: string, nodeId: string) => void;
+  /** 名前付きグループの名前を変更する（groupIdは変えないため、全出現箇所に一括で反映される） */
+  renameOkizemeGroup: (characterId: string, groupId: string, name: string) => void;
+  /** 折りたたまれた区間の展開/折りたたみを切り替える。置き攻め木には個別ノードの折りたたみ
+   * （collapsedNodeIds）が無いため、combo側のtoggleGroupExpandedと違い単純なon/offだけでよい */
+  toggleOkizemeGroupExpanded: (pillId: string) => void;
 
   // ──「一致箇所への一括反映」機能 ────────────────────────────────
   // パターン選択モード: グループ化モードと同じ操作感で、起点から続く分岐のない一本道を
@@ -1784,10 +1810,12 @@ export const useAppStore = create<AppState>()(
 
         set((state) => ({
           characters: updateOkizemeTreeRoot(state.characters, characterId, treeId, (root) =>
-            mapOkizemeNode(root, parentId, (node) => ({
-              ...node,
-              children: [...node.children, newNode],
-            })),
+            mapOkizemeNode(root, parentId, (node) => {
+              // 親がグループ化された枝の一員なら、新しく足す子も自動的に同じグループへ
+              // 組み込む（combo側のaddChildNodeと同じ考え方。2026-10-13ユーザー要望）
+              const childNode: OkizemeNode = { ...newNode, groupId: node.groupId };
+              return { ...node, children: [...node.children, childNode] };
+            }),
           ),
         }));
 
@@ -2266,6 +2294,154 @@ export const useAppStore = create<AppState>()(
             collapsedNodeIds: state.collapsedNodeIds.filter((id) => !memberIds.includes(id)),
           };
         });
+      },
+
+      confirmOkizemeGroupSelection: (characterId, name) => {
+        set((state) => {
+          const { groupModeAnchorId, groupSelectedIds, groupModeRuns } = state;
+          const trimmedName = name.trim();
+          const resetState = {
+            groupModeActive: false,
+            groupModeAnchorId: null,
+            groupSelectedIds: [],
+            groupModeRuns: [],
+            expandedGroupIds: [],
+          };
+
+          const allRuns = groupModeAnchorId
+            ? [...groupModeRuns, { anchorId: groupModeAnchorId, selectedIds: groupSelectedIds }]
+            : groupModeRuns;
+
+          if (allRuns.length === 0 || !trimmedName) return resetState;
+
+          const character = state.characters.find((item) => item.id === characterId);
+          if (!character) return resetState;
+
+          const existingGroup = character.namedOkizemeGroups.find((group) => group.name === trimmedName);
+          const groupId = existingGroup?.id ?? makeId();
+
+          // 枝ごとに別の木へ属していることもあるため、枝ごとに所属する木を探して反映する
+          let nextCharacters = state.characters;
+          for (const run of allRuns) {
+            const found = findNodeInOkizemeTrees(character.okizemeTrees, run.anchorId);
+            if (!found) continue;
+
+            const memberIds = [run.anchorId, ...run.selectedIds];
+            nextCharacters = updateOkizemeTreeRoot(nextCharacters, characterId, found.tree.id, (root) =>
+              memberIds.reduce((r, id) => mapOkizemeNode(r, id, (node) => ({ ...node, groupId })), root),
+            );
+          }
+
+          if (!existingGroup) {
+            nextCharacters = nextCharacters.map((item) =>
+              item.id === characterId
+                ? { ...item, namedOkizemeGroups: [...item.namedOkizemeGroups, { id: groupId, name: trimmedName }] }
+                : item,
+            );
+          }
+
+          return { characters: nextCharacters, ...resetState };
+        });
+      },
+
+      ungroupOkizemeNode: (characterId, treeId, nodeId) => {
+        set((state) => {
+          const character = state.characters.find((item) => item.id === characterId);
+          const tree = character?.okizemeTrees.find((item) => item.id === treeId);
+          const node = tree ? findNode(tree.root, nodeId) : null;
+          const groupId = node?.groupId;
+          if (!tree || !groupId) return state;
+
+          const parentOf = buildParentMap(tree.root);
+
+          // nodeIdを含む「同じgroupIdが連続する区間」を上下に辿って特定する
+          const memberIds = new Set<string>([nodeId]);
+
+          let ancestorCursor = parentOf.get(nodeId);
+          while (ancestorCursor) {
+            const ancestorNode = findNode(tree.root, ancestorCursor);
+            if (!ancestorNode || ancestorNode.groupId !== groupId) break;
+            memberIds.add(ancestorNode.id);
+            ancestorCursor = parentOf.get(ancestorCursor);
+          }
+
+          const collectDescendants = (current: OkizemeNode) => {
+            current.children.forEach((child) => {
+              if (child.groupId !== groupId) return;
+              memberIds.add(child.id);
+              collectDescendants(child);
+            });
+          };
+          collectDescendants(node);
+
+          const nextRoot = Array.from(memberIds).reduce(
+            (root, id) => mapOkizemeNode(root, id, (n) => ({ ...n, groupId: undefined })),
+            tree.root,
+          );
+
+          return {
+            characters: updateOkizemeTreeRoot(state.characters, characterId, treeId, () => nextRoot),
+          };
+        });
+      },
+
+      detachOkizemeNodeFromGroup: (characterId, treeId, nodeId) => {
+        set((state) => {
+          const character = state.characters.find((item) => item.id === characterId);
+          const tree = character?.okizemeTrees.find((item) => item.id === treeId);
+          const node = tree ? findNode(tree.root, nodeId) : null;
+          const groupId = node?.groupId;
+          if (!tree || !node || !groupId) return state;
+
+          // このノード自身と、同じgroupIdが連続する子孫だけを対象にする（祖先は辿らない）
+          const memberIds = new Set<string>([nodeId]);
+
+          const collectDescendants = (current: OkizemeNode) => {
+            current.children.forEach((child) => {
+              if (child.groupId !== groupId) return;
+              memberIds.add(child.id);
+              collectDescendants(child);
+            });
+          };
+          collectDescendants(node);
+
+          const nextRoot = Array.from(memberIds).reduce(
+            (root, id) => mapOkizemeNode(root, id, (n) => ({ ...n, groupId: undefined })),
+            tree.root,
+          );
+
+          return {
+            characters: updateOkizemeTreeRoot(state.characters, characterId, treeId, () => nextRoot),
+          };
+        });
+      },
+
+      renameOkizemeGroup: (characterId, groupId, name) => {
+        set((state) => {
+          const trimmedName = name.trim();
+          if (!trimmedName) return state;
+
+          return {
+            characters: state.characters.map((character) =>
+              character.id === characterId
+                ? {
+                    ...character,
+                    namedOkizemeGroups: character.namedOkizemeGroups.map((group) =>
+                      group.id === groupId ? { ...group, name: trimmedName } : group,
+                    ),
+                  }
+                : character,
+            ),
+          };
+        });
+      },
+
+      toggleOkizemeGroupExpanded: (pillId) => {
+        set((state) => ({
+          expandedGroupIds: state.expandedGroupIds.includes(pillId)
+            ? state.expandedGroupIds.filter((id) => id !== pillId)
+            : [...state.expandedGroupIds, pillId],
+        }));
       },
 
       // ──「一致箇所への一括反映」機能 ────────────────────────────────

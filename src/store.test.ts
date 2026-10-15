@@ -1703,3 +1703,154 @@ describe('置き攻め木（okizemeTrees）CRUD', () => {
     });
   });
 });
+
+
+describe('置き攻め木の「名前付きグループ」機能（コンボ側の同機能のOkizemeNode版。2026-10-13追加）', () => {
+  beforeEach(() => {
+    useAppStore.setState({
+      characters: createInitialCharacterRoster(),
+      groupModeActive: false,
+      groupModeAnchorId: null,
+      groupSelectedIds: [],
+      groupModeRuns: [],
+      expandedGroupIds: [],
+      selectedNodeId: null,
+    });
+  });
+
+  function findOkizemeNodeByLabelOrNull(root: OkizemeNode, label: string): OkizemeNode | null {
+    if (root.label === label) return root;
+    for (const child of root.children) {
+      const found = findOkizemeNodeByLabelOrNull(child, label);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function findOkizemeNodeByLabel(root: OkizemeNode, label: string): OkizemeNode {
+    const found = findOkizemeNodeByLabelOrNull(root, label);
+    if (!found) throw new Error(`okizeme node not found: ${label}`);
+    return found;
+  }
+
+  function buildOkizemeChainTree(characterId: string) {
+    const store = useAppStore.getState();
+    const treeId = store.createOkizemeTree(characterId, '後ろ投げ');
+    const rootId = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root.id;
+
+    const aId = store.addOkizemeChildNode(characterId, treeId, rootId, 'a');
+    const bId = store.addOkizemeChildNode(characterId, treeId, aId, 'b');
+    const cId = store.addOkizemeChildNode(characterId, treeId, bId, 'c');
+    const dId = store.addOkizemeChildNode(characterId, treeId, cId, 'd');
+
+    return { treeId, rootId, aId, bId, cId, dId };
+  }
+
+  it('起点から続く区間に名前を付けると、対象ノードすべてに同じgroupIdが付き、カタログに追加される', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const { treeId, aId, bId, cId } = buildOkizemeChainTree(characterId);
+
+    useAppStore.getState().startGroupMode(aId);
+    useAppStore.getState().setGroupSelectedIds([bId, cId]);
+    useAppStore.getState().confirmOkizemeGroupSelection(characterId, '後ろ投げ共通');
+
+    const character = getCharacter(characterId);
+    const tree = character.okizemeTrees.find((t) => t.id === treeId)!;
+    const a = findOkizemeNodeByLabel(tree.root, 'a');
+    const b = findOkizemeNodeByLabel(tree.root, 'b');
+    const c = findOkizemeNodeByLabel(tree.root, 'c');
+    const d = findOkizemeNodeByLabel(tree.root, 'd');
+
+    expect(a.id).toBe(aId);
+    expect(a.groupId).toBeDefined();
+    expect(a.groupId).toBe(b.groupId);
+    expect(a.groupId).toBe(c.groupId);
+    expect(d.groupId).toBeUndefined(); // 選択範囲外は影響を受けない
+
+    expect(character.namedOkizemeGroups).toHaveLength(1);
+    expect(character.namedOkizemeGroups[0].name).toBe('後ろ投げ共通');
+
+    expect(useAppStore.getState().groupModeAnchorId).toBeNull();
+    expect(useAppStore.getState().groupSelectedIds).toEqual([]);
+  });
+
+  it('別の木で同名グループを付けると、同じgroupId（同じカタログ項目）が再利用される', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+
+    const first = buildOkizemeChainTree(characterId);
+    useAppStore.getState().startGroupMode(first.aId);
+    useAppStore.getState().setGroupSelectedIds([first.bId, first.cId]);
+    useAppStore.getState().confirmOkizemeGroupSelection(characterId, '後ろ投げ共通');
+
+    const second = buildOkizemeChainTree(characterId);
+    useAppStore.getState().startGroupMode(second.aId);
+    useAppStore.getState().setGroupSelectedIds([second.bId, second.cId]);
+    useAppStore.getState().confirmOkizemeGroupSelection(characterId, '後ろ投げ共通');
+
+    const character = getCharacter(characterId);
+    expect(character.namedOkizemeGroups).toHaveLength(1); // カタログは増えない
+
+    const firstA = findOkizemeNodeByLabel(character.okizemeTrees[0].root, 'a');
+    const secondA = findOkizemeNodeByLabel(character.okizemeTrees[1].root, 'a');
+    expect(firstA.groupId).toBe(secondA.groupId);
+  });
+
+  it('renameOkizemeGroup: groupIdは変えずに名前だけ変更する', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const { aId, bId, cId } = buildOkizemeChainTree(characterId);
+    useAppStore.getState().startGroupMode(aId);
+    useAppStore.getState().setGroupSelectedIds([bId, cId]);
+    useAppStore.getState().confirmOkizemeGroupSelection(characterId, '後ろ投げ共通');
+
+    const groupId = getCharacter(characterId).namedOkizemeGroups[0].id;
+    useAppStore.getState().renameOkizemeGroup(characterId, groupId, '改名後');
+
+    const character = getCharacter(characterId);
+    expect(character.namedOkizemeGroups[0].id).toBe(groupId);
+    expect(character.namedOkizemeGroups[0].name).toBe('改名後');
+    expect(findOkizemeNodeByLabel(character.okizemeTrees[0].root, 'a').groupId).toBe(groupId);
+  });
+
+  it('ungroupOkizemeNodeで区間全体のgroupIdが解除される（カタログ自体は残る）', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+
+    const { treeId, aId, bId, cId } = buildOkizemeChainTree(characterId);
+    useAppStore.getState().startGroupMode(aId);
+    useAppStore.getState().setGroupSelectedIds([bId, cId]);
+    useAppStore.getState().confirmOkizemeGroupSelection(characterId, '後ろ投げ共通');
+
+    // 区間の途中(b)から解除しても、区間全体(a,b,c)が解除される
+    useAppStore.getState().ungroupOkizemeNode(characterId, treeId, bId);
+
+    const character = getCharacter(characterId);
+    const tree = character.okizemeTrees.find((t) => t.id === treeId)!;
+    expect(findOkizemeNodeByLabel(tree.root, 'a').groupId).toBeUndefined();
+    expect(findOkizemeNodeByLabel(tree.root, 'b').groupId).toBeUndefined();
+    expect(findOkizemeNodeByLabel(tree.root, 'c').groupId).toBeUndefined();
+    expect(character.namedOkizemeGroups).toHaveLength(1); // カタログ自体は残る
+  });
+
+  it('addOkizemeChildNodeは親のgroupIdを新しい子へ自動継承する。detachOkizemeNodeFromGroupで指定ノード(+同groupIdの子孫)だけを切り離せる', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+
+    const { treeId, aId, bId, cId } = buildOkizemeChainTree(characterId);
+    useAppStore.getState().startGroupMode(aId);
+    useAppStore.getState().setGroupSelectedIds([bId, cId]);
+    useAppStore.getState().confirmOkizemeGroupSelection(characterId, '後ろ投げ共通');
+
+    // cの下に新しく足した択は、親のgroupIdを自動継承してグループの一部として作られる
+    useAppStore.getState().addOkizemeChildNode(characterId, treeId, cId, 'e');
+    const fId = useAppStore.getState().addOkizemeChildNode(characterId, treeId, cId, 'f');
+
+    useAppStore.getState().detachOkizemeNodeFromGroup(characterId, treeId, fId);
+
+    const character = getCharacter(characterId);
+    const tree = character.okizemeTrees.find((t) => t.id === treeId)!;
+    const groupId = character.namedOkizemeGroups[0].id;
+
+    expect(findOkizemeNodeByLabel(tree.root, 'f').groupId).toBeUndefined();
+    expect(findOkizemeNodeByLabel(tree.root, 'a').groupId).toBe(groupId);
+    expect(findOkizemeNodeByLabel(tree.root, 'c').groupId).toBe(groupId);
+    expect(findOkizemeNodeByLabel(tree.root, 'e').groupId).toBe(groupId);
+  });
+});

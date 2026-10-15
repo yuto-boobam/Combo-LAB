@@ -12,6 +12,7 @@ import type { OkizemeNode, OkizemeStats, OkizemeTree } from '../../types';
 import { DRAWER_WIDTH } from '../../pages/ComboTreePage.config';
 import { TUTORIAL_CHARACTER_ID } from '../../data/tutorialCharacter';
 import { OkizemeStatsEditor } from './OkizemeStatsEditor';
+import AccordionSection from '../AccordionSection';
 
 type Props = {
   characterId: string;
@@ -23,6 +24,7 @@ export function OkizemeSideDrawerPanel({ characterId, okizemeTrees, isOpen = tru
   const selectedNodeId = useAppStore((state) => state.selectedNodeId);
   const isGuest = useAppStore((state) => state.isGuest);
   const isReadOnly = isGuest && characterId !== TUTORIAL_CHARACTER_ID;
+  const groupModeActive = useAppStore((state) => state.groupModeActive);
 
   const selectedInfo = findNodeInOkizemeTrees(okizemeTrees, selectedNodeId);
 
@@ -37,7 +39,9 @@ export function OkizemeSideDrawerPanel({ characterId, okizemeTrees, isOpen = tru
         }}
       >
         <div className="drawer-scroll" style={styles.body}>
-          {selectedInfo ? (
+          {groupModeActive ? (
+            <OkizemeGroupModePanel characterId={characterId} okizemeTrees={okizemeTrees} />
+          ) : selectedInfo ? (
             <OkizemeNodeEditor
               key={selectedInfo.node.id}
               characterId={characterId}
@@ -51,7 +55,9 @@ export function OkizemeSideDrawerPanel({ characterId, okizemeTrees, isOpen = tru
             </p>
           )}
 
-          {!isReadOnly && <NewOkizemeTreeSection characterId={characterId} startOpen={okizemeTrees.length === 0} />}
+          {!isReadOnly && !groupModeActive && (
+            <NewOkizemeTreeSection characterId={characterId} startOpen={okizemeTrees.length === 0} />
+          )}
         </div>
       </aside>
     </div>
@@ -75,6 +81,15 @@ function OkizemeNodeEditor({
   const addOkizemeChildNode = useAppStore((state) => state.addOkizemeChildNode);
   const deleteOkizemeNode = useAppStore((state) => state.deleteOkizemeNode);
   const selectNode = useAppStore((state) => state.selectNode);
+  const startGroupMode = useAppStore((state) => state.startGroupMode);
+  const ungroupOkizemeNode = useAppStore((state) => state.ungroupOkizemeNode);
+  const detachOkizemeNodeFromGroup = useAppStore((state) => state.detachOkizemeNodeFromGroup);
+  const namedOkizemeGroups = useAppStore(
+    (state) => state.characters.find((item) => item.id === characterId)?.namedOkizemeGroups ?? [],
+  );
+  const groupName = node.groupId
+    ? (namedOkizemeGroups.find((group) => group.id === node.groupId)?.name ?? '（不明なグループ）')
+    : null;
 
   const [labelDraft, setLabelDraft] = useState(node.label);
   const [noteDraft, setNoteDraft] = useState(node.specialNote);
@@ -121,6 +136,37 @@ function OkizemeNodeEditor({
       {!readOnly && (
         <div style={styles.sectionDivider} />
       )}
+
+      {!readOnly &&
+        (groupName ? (
+          <div style={{ display: 'grid', gap: 6 }}>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              グループ「{groupName}」の一員です
+            </span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className="btn-ghost"
+                style={{ flex: 1 }}
+                onClick={() => ungroupOkizemeNode(characterId, treeId, node.id)}
+              >
+                🔗 グループ化を解除（このまとまり全体）
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                style={{ flex: 1 }}
+                onClick={() => detachOkizemeNodeFromGroup(characterId, treeId, node.id)}
+              >
+                切り離す
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className="btn-ghost" onClick={() => startGroupMode(node.id)}>
+            🔗 ここからグループ化開始
+          </button>
+        ))}
 
       {!readOnly && (
         <div style={{ display: 'grid', gap: 8 }}>
@@ -169,6 +215,153 @@ function OkizemeNodeEditor({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * 置き攻め木のグループ化モードパネル。コンボ側のGroupModePanel（SideDrawerPanel.tsx）を
+ * OkizemeNode向けに書き写したもの。差分はlabelOfの参照先・namedOkizemeGroups・
+ * confirmOkizemeGroupSelectionだけ（2026-10-13ユーザー要望）
+ */
+function OkizemeGroupModePanel({
+  characterId,
+  okizemeTrees,
+}: {
+  characterId: string;
+  okizemeTrees: OkizemeTree[];
+}) {
+  const groupModeAnchorId = useAppStore((state) => state.groupModeAnchorId);
+  const groupSelectedIds = useAppStore((state) => state.groupSelectedIds);
+  const groupModeRuns = useAppStore((state) => state.groupModeRuns);
+  const addGroupModeRun = useAppStore((state) => state.addGroupModeRun);
+  const removeGroupModeRun = useAppStore((state) => state.removeGroupModeRun);
+  const cancelGroupMode = useAppStore((state) => state.cancelGroupMode);
+  const confirmOkizemeGroupSelection = useAppStore((state) => state.confirmOkizemeGroupSelection);
+  const namedOkizemeGroups = useAppStore(
+    (state) => state.characters.find((item) => item.id === characterId)?.namedOkizemeGroups ?? [],
+  );
+  const [isOpen, setIsOpen] = useState(true);
+  const [name, setName] = useState('');
+
+  const labelOf = (nodeId: string) => findNodeInOkizemeTrees(okizemeTrees, nodeId)?.node.label ?? '?';
+
+  const anchorNode = groupModeAnchorId ? findNodeInOkizemeTrees(okizemeTrees, groupModeAnchorId)?.node ?? null : null;
+  const currentRunCount = groupModeAnchorId ? groupSelectedIds.length + 1 : 0;
+  const totalCount =
+    groupModeRuns.reduce((sum, run) => sum + run.selectedIds.length + 1, 0) + currentRunCount;
+
+  const handleConfirm = () => {
+    if (!name.trim()) return;
+    confirmOkizemeGroupSelection(characterId, name);
+    setName('');
+  };
+
+  return (
+    <AccordionSection
+      title="グループ化モード"
+      icon="🔗"
+      count={totalCount}
+      isOpen={isOpen}
+      onToggle={() => setIsOpen((open) => !open)}
+    >
+      <div style={{ display: 'grid', gap: 10 }}>
+        {groupModeRuns.length > 0 && (
+          <div style={{ display: 'grid', gap: 6 }}>
+            <p style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)' }}>登録済みの枝</p>
+            {groupModeRuns.map((run, index) => {
+              const endId = run.selectedIds[run.selectedIds.length - 1] ?? run.anchorId;
+              const count = run.selectedIds.length + 1;
+              return (
+                <div key={`${run.anchorId}-${index}`} style={styles.runRow}>
+                  <span style={{ fontSize: 12, color: 'var(--text-primary)' }}>
+                    {labelOf(run.anchorId)}
+                    {endId !== run.anchorId ? ` → ${labelOf(endId)}` : ''}（{count}個）
+                  </span>
+                  <button
+                    type="button"
+                    title="この枝を取り消す"
+                    style={styles.removeButton}
+                    onClick={() => removeGroupModeRun(index)}
+                  >
+                    ×
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {groupModeAnchorId ? (
+          <>
+            <p style={styles.hint}>
+              「{anchorNode?.label}」から続く一本道の択をクリックして、まとめる範囲を選んでください
+              （分岐がある択より先は選べません）。
+            </p>
+
+            <p style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-primary)' }}>
+              現在の枝：{currentRunCount}個の択を選択中
+            </p>
+
+            <button type="button" className="btn-ghost justify-center" onClick={addGroupModeRun}>
+              ＋ この枝を追加して次へ
+            </button>
+          </>
+        ) : (
+          <p style={styles.hint}>
+            木の中で、次にまとめたい枝の始点になる択をクリックしてください
+            （もう枝を追加しない場合は、そのまま下で名前を付けて確定できます）。
+          </p>
+        )}
+
+        {namedOkizemeGroups.length > 0 && (
+          <label style={styles.fieldLabel}>
+            既存のグループ名から選ぶ
+            <select
+              className="input-field"
+              style={styles.textInput}
+              value=""
+              onChange={(event) => {
+                if (event.target.value) setName(event.target.value);
+              }}
+            >
+              <option value="">（選択してください）</option>
+              {namedOkizemeGroups.map((group) => (
+                <option key={group.id} value={group.name}>
+                  {group.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        <label style={styles.fieldLabel}>
+          グループ名（新規作成、または上で選んだ名前を使う）
+          <input
+            type="text"
+            className="input-field"
+            style={styles.textInput}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="例: 後ろ投げ共通パターン"
+          />
+        </label>
+
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            type="button"
+            className="btn-primary justify-center"
+            style={{ flex: 1 }}
+            disabled={!name.trim() || totalCount === 0}
+            onClick={handleConfirm}
+          >
+            グループ化を確定
+          </button>
+          <button type="button" style={styles.dangerButton} onClick={cancelGroupMode}>
+            キャンセル
+          </button>
+        </div>
+      </div>
+    </AccordionSection>
   );
 }
 
@@ -283,5 +476,31 @@ const styles: Record<string, CSSProperties> = {
     border: '1.5px solid var(--danger)',
     color: 'var(--danger)',
     background: 'transparent',
+  },
+  textInput: {
+    fontSize: 12,
+    padding: '8px 10px',
+  },
+  runRow: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    padding: '6px 8px',
+    borderRadius: 8,
+    border: '1px solid var(--border)',
+    background: 'var(--bg-elevated)',
+  },
+  removeButton: {
+    flex: '0 0 auto',
+    width: 18,
+    height: 18,
+    borderRadius: '50%',
+    border: '1px solid var(--border)',
+    background: 'var(--bg-surface)',
+    color: 'var(--text-muted)',
+    fontSize: 11,
+    lineHeight: 1,
+    cursor: 'pointer',
   },
 };

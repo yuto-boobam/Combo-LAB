@@ -21,13 +21,34 @@ type Props = {
   node: OkizemeNode;
   isSelected: boolean;
   onClick: () => void;
+  // グループ化モード関連（MoveNodeCircleと同じ考え方。グループ化モード中でない時はすべて
+  // 未指定でよい。置き攻め木にはドラッグ並び替えが無いため、onDragMouseDownは持たない）
+  isGroupModeActive?: boolean;
+  isGroupAnchor?: boolean;
+  isGroupCandidate?: boolean;
+  isGroupSelected?: boolean;
+  // 展開表示中の名前付きグループの先頭ノードにのみ渡す。「折りたたむ」バッジを出す
+  groupBadge?: { groupName: string; onCollapse: () => void };
 };
 
-export function OkizemeNodeCircle({ node, isSelected, onClick }: Props) {
+export function OkizemeNodeCircle({
+  node,
+  isSelected,
+  onClick,
+  isGroupModeActive = false,
+  isGroupAnchor = false,
+  isGroupCandidate = false,
+  isGroupSelected = false,
+  groupBadge,
+}: Props) {
   const { position, frameRatings } = node.stats;
   const hasBadge = position !== null || frameRatings.length > 0;
   const range = overallFrameRange(frameRatings);
   const best = bestFrameRating(frameRatings);
+
+  const isPicked = isGroupAnchor || isGroupSelected;
+  const borderColor = isPicked ? 'var(--accent)' : isSelected ? 'var(--accent)' : 'var(--border)';
+  const isInactiveDuringMode = isGroupModeActive && !isGroupAnchor && !isGroupCandidate;
 
   return (
     <div
@@ -40,14 +61,67 @@ export function OkizemeNodeCircle({ node, isSelected, onClick }: Props) {
         borderRadius: 'var(--radius-lg)',
         position: 'relative',
         background: 'var(--bg-surface)',
-        border: `${isSelected ? 3 : 1.5}px solid ${isSelected ? 'var(--accent)' : 'var(--border)'}`,
+        border: `${isSelected || isPicked ? 3 : 1.5}px ${isGroupAnchor ? 'dashed' : 'solid'} ${borderColor}`,
         boxShadow: isSelected ? '0 0 0 3px var(--accent-glow)' : 'none',
         padding: '5px 6px',
         textAlign: 'center',
-        cursor: 'pointer',
-        transition: 'border-color 0.15s, box-shadow 0.15s',
+        opacity: isInactiveDuringMode ? 0.35 : 1,
+        cursor: isInactiveDuringMode ? 'default' : 'pointer',
+        transition: 'border-color 0.15s, box-shadow 0.15s, opacity 0.15s',
       }}
     >
+      {isGroupSelected && (
+        <span
+          title="グループ化対象"
+          style={{
+            position: 'absolute',
+            top: -5,
+            left: -5,
+            width: 16,
+            height: 16,
+            borderRadius: '50%',
+            background: 'var(--accent)',
+            color: '#fff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 10,
+            fontWeight: 900,
+          }}
+        >
+          ✓
+        </span>
+      )}
+
+      {groupBadge && (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            groupBadge.onCollapse();
+          }}
+          title={`「${groupBadge.groupName}」として折りたたむ`}
+          style={{
+            position: 'absolute',
+            left: -5,
+            bottom: -5,
+            width: 16,
+            height: 16,
+            borderRadius: '50%',
+            border: '1.5px solid var(--accent)',
+            background: 'var(--bg-surface)',
+            color: 'var(--accent)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 9,
+            cursor: 'pointer',
+          }}
+        >
+          🔗
+        </button>
+      )}
+
       <span
         style={{
           fontSize: 10,

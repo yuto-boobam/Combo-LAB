@@ -575,6 +575,11 @@ export type OkizemeNode = {
   createdBy: string;
   createdAt: string;
   children: OkizemeNode[];
+  // 名前付きグループ（Character.namedOkizemeGroups）の一員なら、そのグループのid。
+  // 同じgroupIdを持つノードが連続する区間がまとめて1つの折りたたみピルとして表示される
+  // （MoveNode.groupIdと同じ考え方。2026-10-13ユーザー要望：複数の分岐を1つのノードに
+  // まとめて管理したい）
+  groupId?: string;
 };
 
 /** 1本の置き攻め木（森の中の1本。Character.okizemeTreesの要素） */
@@ -596,6 +601,10 @@ export type Character = {
   // 2026-10-09ユーザー要望：コンボごとに置き攻めを再登録せずに済むよう、置き攻めだけを
   // まとめて登録し、各コンボの末端ノードからは選択するだけにしたい
   okizemeTrees: OkizemeTree[];
+  // 置き攻め木の名前付きグループのカタログ（OkizemeNode.groupId が参照する）。
+  // NamedComboGroup型（{id,name}）をそのまま再利用する（フィールド自体にコンボ固有の
+  // 内容が無いため。2026-10-13ユーザー要望）
+  namedOkizemeGroups: NamedComboGroup[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;

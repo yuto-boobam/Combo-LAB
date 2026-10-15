@@ -755,6 +755,7 @@ export function ComboTreePage() {
         <OkizemeTreeView
           characterId={character.id}
           okizemeTrees={character.okizemeTrees}
+          namedOkizemeGroups={character.namedOkizemeGroups}
           isReadOnly={isReadOnly}
           zoom={zoom}
           isDrawerOpen={isDrawerOpen}
