@@ -8,7 +8,7 @@ function makeNode(id: string, label: string, children: OkizemeNode[] = []): Okiz
     id,
     label,
     specialNote: '',
-    stats: { requiredPlusFrame: null, position: null, evaluationRating: null },
+    stats: { position: null, frameRatings: [] },
     createdBy: '',
     createdAt: '2026-01-01T00:00:00.000Z',
     children,

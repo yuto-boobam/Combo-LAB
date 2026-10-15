@@ -10,6 +10,12 @@ import { OKIZEME_POSITION_LABELS } from '../../types';
 import { NODE_DEFAULT_HEIGHT } from '../../utils/nodeSizing';
 import { applyManualLineBreaks } from '../../utils/textDisplay';
 import { okizemeNodeWidthFor } from '../../utils/okizemeNodeSizing';
+import {
+  bestFrameRating,
+  formatFrameRatingLabel,
+  overallFrameRange,
+  sortFrameRatingsForDisplay,
+} from '../../utils/okizemeFrameRating';
 
 type Props = {
   node: OkizemeNode;
@@ -18,8 +24,10 @@ type Props = {
 };
 
 export function OkizemeNodeCircle({ node, isSelected, onClick }: Props) {
-  const { requiredPlusFrame, position, evaluationRating } = node.stats;
-  const hasBadge = requiredPlusFrame !== null || position !== null || evaluationRating !== null;
+  const { position, frameRatings } = node.stats;
+  const hasBadge = position !== null || frameRatings.length > 0;
+  const range = overallFrameRange(frameRatings);
+  const best = bestFrameRating(frameRatings);
 
   return (
     <div
@@ -62,15 +70,16 @@ export function OkizemeNodeCircle({ node, isSelected, onClick }: Props) {
         <span
           style={badgeStyle}
           title={[
-            requiredPlusFrame !== null ? `${requiredPlusFrame}F有利から` : null,
+            ...sortFrameRatingsForDisplay(frameRatings).map(
+              ({ band }) => `${formatFrameRatingLabel(band)}: ${band.rating !== null ? `評価${band.rating}` : '評価未設定'}`,
+            ),
             position !== null ? OKIZEME_POSITION_LABELS[position] : null,
-            evaluationRating !== null ? `評価${evaluationRating}` : null,
           ]
             .filter(Boolean)
             .join(' / ')}
         >
-          {requiredPlusFrame !== null ? `${requiredPlusFrame}F` : ''}
-          {evaluationRating !== null ? ` ★${evaluationRating}` : ''}
+          {range ? formatFrameRatingLabel(range) : ''}
+          {best !== null ? ` ★${best.rating}` : ''}
         </span>
       )}
     </div>

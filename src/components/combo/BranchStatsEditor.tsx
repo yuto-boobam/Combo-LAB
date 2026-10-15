@@ -15,6 +15,7 @@ import type { DamageBreakdown, DamageBreakdownEntry, GaugeStep, OdLevelConstrain
 import { DEFAULT_BRANCH_STATS, createDefaultFinishingMoveOption } from '../../utils/branchStatsDefaults';
 import { calculateWeightedOverallRating } from '../../utils/overallRating';
 import { findNodeInOkizemeTrees } from '../../utils/okizemeTreeSearch';
+import { findMatchingFrameRating } from '../../utils/okizemeFrameRating';
 import { OkizemeLibraryPicker } from './OkizemeLibraryPicker';
 import {
   expandStarterMoveOptions,
@@ -105,8 +106,9 @@ type Props = {
   // 選択中ノードのattributes/childrenから判定して渡す）
   okizemeRatingApplicable?: boolean;
   // 置き攻めライブラリ（Character.okizemeTrees）全体。「普通の置き攻め」選択時の
-  // OkizemeLibraryPickerと、選んだノードのevaluationRatingをokizemeRatingへ同期する処理で使う
-  // （2026-10-09ユーザー要望）。呼び出し側のSideDrawerPanel.tsxがmoveListと同じ要領で渡す
+  // OkizemeLibraryPickerと、選んだノードのframeRatingsからplusFrameに対応する評価を
+  // okizemeRatingへ同期する処理で使う（2026-10-09ユーザー要望）。呼び出し側の
+  // SideDrawerPanel.tsxがmoveListと同じ要領で渡す
   okizemeTrees?: OkizemeTree[];
   // root（始動技）がMoveNode.startingMoveOptionsを持つ「汎用コンボ」の場合にのみ渡される
   // 候補一覧。渡された場合、この枝で実際に使った始動技を選ばせるUIを表示する
@@ -304,19 +306,28 @@ export function BranchStatsEditor({
     [stats.linkedOkizemeNodeRef, okizemeTrees],
   );
 
-  // isOkizemeFromLibraryがtrueかつライブラリ側のノードを選んでいる間、okizemeRatingはそのノードの
-  // evaluationRatingへ常に追従する（片方向の同期。overallRatingの自動計算と違い手動上書きは
-  // 許さない）。何も選んでいない間は、直前まで手入力していた評価をそのまま残す
+  // ライブラリ側のノードのframeRatingsのうち、このノード自身のplusFrame（有利フレーム）を
+  // 含む帯。見つからない（plusFrame未入力、または該当する帯が無い＝空振りする可能性がある
+  // フレーム）場合はundefined（2026-10-13ユーザー要望：帯ごとに評価を分けられるようにした
+  // ことに伴い、単一のevaluationRatingではなくplusFrameでの照合に変更）
+  const matchedFrameRating = useMemo(() => {
+    if (!linkedOkizemeEntry || stats.plusFrame === null) return undefined;
+    return findMatchingFrameRating(linkedOkizemeEntry.node.stats.frameRatings, stats.plusFrame);
+  }, [linkedOkizemeEntry, stats.plusFrame]);
+
+  // isOkizemeFromLibraryがtrueかつライブラリ側のノードを選んでいる間、okizemeRatingは
+  // matchedFrameRatingのratingへ常に追従する（片方向の同期。overallRatingの自動計算と違い
+  // 手動上書きは許さない）。何も選んでいない間は、直前まで手入力していた評価をそのまま残す
   // （2026-10-09ユーザー指定：チェックを入れた瞬間に評価が消えるのは避けたい）
   useEffect(() => {
     if (readOnly) return;
     if (!stats.isOkizemeFromLibrary) return;
     if (!stats.linkedOkizemeNodeRef) return;
-    const nextRating = linkedOkizemeEntry?.node.stats.evaluationRating ?? null;
+    const nextRating = matchedFrameRating?.rating ?? null;
     if (stats.okizemeRating === nextRating) return;
     update({ okizemeRating: nextRating });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [readOnly, stats.isOkizemeFromLibrary, stats.linkedOkizemeNodeRef, linkedOkizemeEntry, stats.okizemeRating]);
+  }, [readOnly, stats.isOkizemeFromLibrary, stats.linkedOkizemeNodeRef, matchedFrameRating, stats.okizemeRating]);
 
   // 総合評価は、他の6項目（ダメージ/Dゲージ/SAゲージ/運び/起き攻め内容/難易度）からの
   // 加重平均（src/utils/overallRating.ts）に、isOverallRatingAutoSynced（既定true）が
@@ -645,8 +656,8 @@ export function BranchStatsEditor({
 
       {/* 起き攻めを挟んで2本目のコンボへ繋がる場面（コンボ終了属性＋この後にもノードが続く）
           でのみ表示する（2026-10-09ユーザー要望）。「普通」＝置き攻めライブラリから選ぶ
-          （evaluationRatingへ自動追従）、「特別」＝このコンボ木自身の続きノードが起き攻め
-          そのもので、従来通り手入力する */}
+          （上のプラスフレームに対応する帯のratingへ自動追従）、「特別」＝このコンボ木自身の
+          続きノードが起き攻めそのもので、従来通り手入力する */}
       {showOkizemeRatingField && (
         <div style={{ display: 'grid', gap: 8 }}>
           <label style={styles.checkboxRow}>
@@ -673,6 +684,16 @@ export function BranchStatsEditor({
               {stats.linkedOkizemeNodeRef && !linkedOkizemeEntry && (
                 <span style={styles.requiredHint}>
                   選択していた起き攻めがライブラリから削除されています。選び直してください
+                </span>
+              )}
+              {stats.linkedOkizemeNodeRef && linkedOkizemeEntry && stats.plusFrame === null && (
+                <span style={styles.requiredHint}>
+                  有利フレーム（上の「プラスフレーム」欄）が未入力のため、起き攻め内容が連動できません
+                </span>
+              )}
+              {stats.linkedOkizemeNodeRef && linkedOkizemeEntry && stats.plusFrame !== null && !matchedFrameRating && (
+                <span style={styles.requiredHint}>
+                  この有利フレーム（+{stats.plusFrame}F）に対応する評価がこの置き攻めに登録されていません（空振りする可能性があります）
                 </span>
               )}
               <div style={styles.ratingGrid}>

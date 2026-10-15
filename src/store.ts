@@ -19,6 +19,7 @@ import type {
   MoveStrength,
   NamedComboGroup,
   NodeAttribute,
+  OkizemeFrameRating,
   OkizemeNode,
   OkizemePosition,
   OkizemeStats,
@@ -242,15 +243,47 @@ function normalizeRating5(value: unknown): Rating5 | null {
     : null;
 }
 
+function normalizeOkizemeFrameRating(value: unknown): OkizemeFrameRating | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Partial<OkizemeFrameRating>;
+  if (typeof v.minFrame !== 'number' || typeof v.maxFrame !== 'number') return null;
+  return { minFrame: v.minFrame, maxFrame: v.maxFrame, rating: normalizeRating5(v.rating) };
+}
+
+/**
+ * 2026-10-13に単一のrequiredPlusFrame/evaluationRatingから、複数帯のframeRatingsへ
+ * 変更した際の移行措置。旧形式のまま保存されたデータ（このアプリを開くたびに通る
+ * migrateLegacyCharacter経由で正規化される）を読み込んでも、登録済みの内容が消えて
+ * 見えないようにする（migrateComboBranchStatsと同じ考え方）
+ */
 function normalizeOkizemeStats(value: unknown): OkizemeStats {
-  const s = (value && typeof value === 'object' ? value : {}) as Partial<OkizemeStats>;
-  return {
-    requiredPlusFrame: typeof s.requiredPlusFrame === 'number' ? s.requiredPlusFrame : null,
-    position: OKIZEME_POSITIONS.includes(s.position as OkizemePosition)
-      ? (s.position as OkizemePosition)
-      : null,
-    evaluationRating: normalizeRating5(s.evaluationRating),
+  const s = (value && typeof value === 'object' ? value : {}) as Partial<OkizemeStats> & {
+    requiredPlusFrame?: unknown; // 旧フィールド
+    evaluationRating?: unknown; // 旧フィールド
   };
+  const position = OKIZEME_POSITIONS.includes(s.position as OkizemePosition)
+    ? (s.position as OkizemePosition)
+    : null;
+
+  if (Array.isArray(s.frameRatings)) {
+    const frameRatings = s.frameRatings
+      .map((entry) => normalizeOkizemeFrameRating(entry))
+      .filter((entry): entry is OkizemeFrameRating => entry !== null);
+    return { position, frameRatings };
+  }
+
+  // 旧形式（単一フレーム+単一評価）。requiredPlusFrameが数値の場合のみ1件の帯
+  // （min=max=その値）として引き継ぐ
+  if (typeof s.requiredPlusFrame === 'number') {
+    return {
+      position,
+      frameRatings: [
+        { minFrame: s.requiredPlusFrame, maxFrame: s.requiredPlusFrame, rating: normalizeRating5(s.evaluationRating) },
+      ],
+    };
+  }
+
+  return { position, frameRatings: [] };
 }
 
 /** インポートしたJSONの置き攻めノード1件を、現行スキーマに合わせて正規化する */
@@ -516,7 +549,7 @@ function makeOkizemeNode(label: string, createdBy: string): OkizemeNode {
     id: makeId(),
     label: label.trim() || '（名称未設定）',
     specialNote: '',
-    stats: { requiredPlusFrame: null, position: null, evaluationRating: null },
+    stats: { position: null, frameRatings: [] },
     createdBy,
     createdAt: new Date().toISOString(),
     children: [],

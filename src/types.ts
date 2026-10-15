@@ -245,8 +245,10 @@ export type ComboBranchStats = {
    * okizemeRatingが何に由来するか。false（デフォルト）＝「特別」。このコンボ木自身の
    * 続きノードが起き攻めそのものであり、okizemeRatingは引き続き手入力。
    * true＝「普通」。置き攻めライブラリの特定ノード(linkedOkizemeNodeRef)を選び、
-   * okizemeRatingはそのノードのstats.evaluationRatingへ常に追従する（読み取り専用。
-   * 手動上書きは許さない片方向の同期）（2026-10-09ユーザー要望：Phase 2の一部）
+   * okizemeRatingはそのノードのstats.frameRatingsのうち、このノード自身のplusFrame
+   * （有利フレーム）を含む帯のratingへ常に追従する（読み取り専用。手動上書きは許さない
+   * 片方向の同期）（2026-10-09ユーザー要望：Phase 2の一部。2026-10-13ユーザー要望で
+   * 単一evaluationRatingから帯ごとの評価へ変更）
    */
   isOkizemeFromLibrary: boolean;
   /**
@@ -539,11 +541,24 @@ export const OKIZEME_POSITION_LABELS: Record<OkizemePosition, string> = {
   characterSpecific: 'キャラ限',
 };
 
+export type OkizemeFrameRating = {
+  minFrame: number;
+  maxFrame: number; // minFrameと同値なら単一フレーム
+  rating: Rating5 | null;
+};
+
 export type OkizemeStats = {
-  requiredPlusFrame: number | null; // 何フレーム有利な時に行けるか
   position: OkizemePosition | null;
-  /** 置き攻めの評価（単一項目、5段階）。コンボの評価と違い複数項目は持たない */
-  evaluationRating: Rating5 | null;
+  /**
+   * 技を実行する側の有利フレームの範囲を、複数の帯（それぞれ独立した評価つき）で登録する。
+   * 1つの技が「有利フレームのある範囲内なら繋がり、範囲内でも結果の質が変わる」ケース
+   * （例: 持続6Fの技が入力側+7~+12Fの幅で繋がり、+12Fに近いほど質が良い）に対応するため、
+   * 単一のrequiredPlusFrame/evaluationRatingペアを廃止し配列化した（2026-10-13ユーザー要望）。
+   * 並び順は保存時の入力順をそのまま保持する（表示時はsortFrameRatingsForDisplayで
+   * maxFrame降順に並べ替える）。帯が重複登録された場合はfindMatchingFrameRatingが配列の
+   * 先頭側を優先する（重複のバリデーションは行わない）
+   */
+  frameRatings: OkizemeFrameRating[];
 };
 
 /**

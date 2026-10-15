@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { useAppStore, migrateLegacyCharacter } from './store';
-import type { Character, ComboTree, MoveNode } from './types';
+import type { Character, ComboTree, MoveNode, OkizemeNode } from './types';
 import { createInitialCharacterRoster } from './data/characterRoster';
 import { buildGroupView } from './lib/tree';
 import { findNodeInComboTrees } from './utils/comboTreeSearch';
@@ -1515,7 +1515,7 @@ describe('置き攻め木（okizemeTrees）CRUD', () => {
     const tree = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!;
     expect(tree.label).toBe('後ろ投げ');
     expect(tree.root.label).toBe('後ろ投げ');
-    expect(tree.root.stats).toEqual({ requiredPlusFrame: null, position: null, evaluationRating: null });
+    expect(tree.root.stats).toEqual({ position: null, frameRatings: [] });
     expect(tree.root.children).toEqual([]);
   });
 
@@ -1546,19 +1546,27 @@ describe('置き攻め木（okizemeTrees）CRUD', () => {
     expect(root.children).toEqual([]); // 子孫(grandchild)も一緒に消える
   });
 
-  it('updateOkizemeNodeStatsでフレーム・位置・評価をまとめて更新できる', () => {
+  it('updateOkizemeNodeStatsでフレーム帯ごとの評価・位置をまとめて更新できる', () => {
     const characterId = useAppStore.getState().characters[0].id;
     const treeId = useAppStore.getState().createOkizemeTree(characterId, '後ろ投げ');
     const rootId = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root.id;
 
     useAppStore.getState().updateOkizemeNodeStats(characterId, treeId, rootId, {
-      requiredPlusFrame: 5,
       position: 'corner',
-      evaluationRating: 4,
+      frameRatings: [
+        { minFrame: 12, maxFrame: 12, rating: 5 },
+        { minFrame: 7, maxFrame: 9, rating: 3 },
+      ],
     });
 
     const root = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root;
-    expect(root.stats).toEqual({ requiredPlusFrame: 5, position: 'corner', evaluationRating: 4 });
+    expect(root.stats).toEqual({
+      position: 'corner',
+      frameRatings: [
+        { minFrame: 12, maxFrame: 12, rating: 5 },
+        { minFrame: 7, maxFrame: 9, rating: 3 },
+      ],
+    });
   });
 
   it('updateOkizemeNodeLabel/updateOkizemeNodeSpecialNoteでラベル・メモを更新できる', () => {
@@ -1609,5 +1617,89 @@ describe('置き攻め木（okizemeTrees）CRUD', () => {
 
     const migrated = migrateLegacyCharacter(legacy);
     expect(migrated.okizemeTrees).toEqual([]);
+  });
+
+  it('migrateLegacyCharacter: OkizemeStats旧形式（requiredPlusFrame単一値+evaluationRating）は、1件の帯（min=max=その値）へ移行する（2026-10-13の範囲対応）', () => {
+    const legacyRoot = {
+      id: 'root',
+      label: '後ろ投げ',
+      specialNote: '',
+      createdBy: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      children: [],
+      stats: { requiredPlusFrame: 5, position: 'corner', evaluationRating: 4 }, // 旧形式
+    } as unknown as OkizemeNode;
+    const character = {
+      id: 'c1',
+      name: 'テスト',
+      moveList: [],
+      namedComboGroups: [],
+      comboTrees: [],
+      okizemeTrees: [{ id: 't1', label: '後ろ投げ', root: legacyRoot }],
+    } as unknown as Character;
+
+    const migrated = migrateLegacyCharacter(character);
+
+    expect(migrated.okizemeTrees[0].root.stats).toEqual({
+      position: 'corner',
+      frameRatings: [{ minFrame: 5, maxFrame: 5, rating: 4 }],
+    });
+  });
+
+  it('migrateLegacyCharacter: OkizemeStats旧形式でrequiredPlusFrameが未入力(null)ならframeRatings: []になる', () => {
+    const legacyRoot = {
+      id: 'root',
+      label: '後ろ投げ',
+      specialNote: '',
+      createdBy: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      children: [],
+      stats: { requiredPlusFrame: null, position: null, evaluationRating: null },
+    } as unknown as OkizemeNode;
+    const character = {
+      id: 'c1',
+      name: 'テスト',
+      moveList: [],
+      namedComboGroups: [],
+      comboTrees: [],
+      okizemeTrees: [{ id: 't1', label: '後ろ投げ', root: legacyRoot }],
+    } as unknown as Character;
+
+    const migrated = migrateLegacyCharacter(character);
+
+    expect(migrated.okizemeTrees[0].root.stats).toEqual({ position: null, frameRatings: [] });
+  });
+
+  it('migrateLegacyCharacter: OkizemeStats新形式（frameRatings配列）はそのまま通し、不正な帯は除去する', () => {
+    const legacyRoot = {
+      id: 'root',
+      label: '後ろ投げ',
+      specialNote: '',
+      createdBy: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      children: [],
+      stats: {
+        position: 'anywhere',
+        frameRatings: [
+          { minFrame: 8, maxFrame: 8, rating: 5 },
+          { minFrame: 'invalid', maxFrame: 6, rating: 3 }, // 不正な帯（除去される）
+        ],
+      },
+    } as unknown as OkizemeNode;
+    const character = {
+      id: 'c1',
+      name: 'テスト',
+      moveList: [],
+      namedComboGroups: [],
+      comboTrees: [],
+      okizemeTrees: [{ id: 't1', label: '後ろ投げ', root: legacyRoot }],
+    } as unknown as Character;
+
+    const migrated = migrateLegacyCharacter(character);
+
+    expect(migrated.okizemeTrees[0].root.stats).toEqual({
+      position: 'anywhere',
+      frameRatings: [{ minFrame: 8, maxFrame: 8, rating: 5 }],
+    });
   });
 });

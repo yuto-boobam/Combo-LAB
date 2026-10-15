@@ -9,6 +9,7 @@ import type { CSSProperties } from 'react';
 import type { OkizemeTree } from '../../types';
 import { OKIZEME_POSITION_LABELS, type OkizemePosition } from '../../types';
 import { flattenOkizemeTree } from '../../utils/okizemeTreeSearch';
+import { formatFrameRatingLabel, overallFrameRange } from '../../utils/okizemeFrameRating';
 
 type OkizemeNodeRef = { treeId: string; nodeId: string };
 
@@ -64,19 +65,22 @@ export function OkizemeLibraryPicker({ okizemeTrees, value, onChange, readOnly }
 
             {isOpen && (
               <div style={styles.buttonRow}>
-                {entries.map(({ node, pathLabel }) => (
-                  <OkizemeNodePill
-                    key={node.id}
-                    pathLabel={pathLabel}
-                    plusFrame={node.stats.requiredPlusFrame}
-                    position={node.stats.position}
-                    active={value?.nodeId === node.id}
-                    disabled={readOnly}
-                    onClick={() =>
-                      onChange(value?.nodeId === node.id ? null : { treeId: tree.id, nodeId: node.id })
-                    }
-                  />
-                ))}
+                {entries.map(({ node, pathLabel }) => {
+                  const range = overallFrameRange(node.stats.frameRatings);
+                  return (
+                    <OkizemeNodePill
+                      key={node.id}
+                      pathLabel={pathLabel}
+                      frameRangeLabel={range ? formatFrameRatingLabel(range) : null}
+                      position={node.stats.position}
+                      active={value?.nodeId === node.id}
+                      disabled={readOnly}
+                      onClick={() =>
+                        onChange(value?.nodeId === node.id ? null : { treeId: tree.id, nodeId: node.id })
+                      }
+                    />
+                  );
+                })}
               </div>
             )}
           </div>
@@ -88,21 +92,21 @@ export function OkizemeLibraryPicker({ okizemeTrees, value, onChange, readOnly }
 
 function OkizemeNodePill({
   pathLabel,
-  plusFrame,
+  frameRangeLabel,
   position,
   active,
   disabled,
   onClick,
 }: {
   pathLabel: string;
-  plusFrame: number | null;
+  frameRangeLabel: string | null;
   position: OkizemePosition | null;
   active: boolean;
   disabled: boolean;
   onClick: () => void;
 }) {
   const detailParts: string[] = [];
-  if (plusFrame !== null) detailParts.push(`+${plusFrame}F`);
+  if (frameRangeLabel !== null) detailParts.push(frameRangeLabel);
   if (position) detailParts.push(OKIZEME_POSITION_LABELS[position]);
 
   return (
