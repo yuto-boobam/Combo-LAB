@@ -2867,11 +2867,21 @@ export const useAppStore = create<AppState>()(
         // 保存済みデータが壊れている/空の場合は初期ロースターにフォールバックする。
         // SA1〜3の初期枠はこの機能の実装後に追加されたため、それより前に保存された
         // キャラには入っていない。読み込み時に不足していれば補完する
-        const restoredCharacters = (
+        const migratedCharacters = (
           Array.isArray(persisted?.characters) && persisted.characters.length > 0
             ? persisted.characters.map(migrateLegacyCharacter)
             : currentState.characters
         ).filter((character) => character.id !== TUTORIAL_CHARACTER_ID);
+
+        // ロースターに後から追加されたキャラ（例: アルジュン）は、既にcharactersを
+        // 保存済みの既存ユーザーのlocalStorageには入っていない。不足分だけ
+        // createInitialCharacterRoster()側から補完する（2026-10-15ユーザー要望：
+        // 新キャラ追加時、既存の保存データを持つユーザーにも反映されるようにする）
+        const existingIds = new Set(migratedCharacters.map((character) => character.id));
+        const missingRosterCharacters = createInitialCharacterRoster().filter(
+          (character) => !existingIds.has(character.id),
+        );
+        const restoredCharacters = [...migratedCharacters, ...missingRosterCharacters];
 
         const baseMoveStatsDatabase =
           canEditMoveStatsLocally() && persisted?.moveStatsDatabase

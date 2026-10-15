@@ -5321,5 +5321,1445 @@
       "cancelableSuperArtNames": [],
       "sharesModifierAcrossHits": false
     }
+  },
+  "arjun": {
+    "弱P": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 300,
+          "modifier": "始動補正20%",
+          "dGaugeGain": 250,
+          "saGaugeGain": 300,
+          "dGaugeChip": -500,
+          "dGaugeChipPunishCounter": -2000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "全般"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "弱K": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 400,
+          "modifier": "始動補正20%",
+          "dGaugeGain": 250,
+          "saGaugeGain": 300,
+          "dGaugeChip": -500,
+          "dGaugeChipPunishCounter": -2000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "全般"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "中P": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 700,
+          "modifier": "",
+          "dGaugeGain": 2000,
+          "saGaugeGain": 500,
+          "dGaugeChip": -3000,
+          "dGaugeChipPunishCounter": -4000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "全般"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "中K": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 700,
+          "modifier": "",
+          "dGaugeGain": 2000,
+          "saGaugeGain": 500,
+          "dGaugeChip": -4000,
+          "dGaugeChipPunishCounter": -6000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "全般"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "強P": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "",
+          "dGaugeGain": 3000,
+          "saGaugeGain": 1000,
+          "dGaugeChip": -6000,
+          "dGaugeChipPunishCounter": -8000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "強K": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "",
+          "dGaugeGain": 4000,
+          "saGaugeGain": 1000,
+          "dGaugeChip": -6000,
+          "dGaugeChipPunishCounter": -10000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "2弱P": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 300,
+          "modifier": "始動補正20%",
+          "dGaugeGain": 250,
+          "saGaugeGain": 300,
+          "dGaugeChip": -500,
+          "dGaugeChipPunishCounter": -2000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "全般"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "2弱K": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 300,
+          "modifier": "始動補正20%",
+          "dGaugeGain": 250,
+          "saGaugeGain": 300,
+          "dGaugeChip": -500,
+          "dGaugeChipPunishCounter": -2000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "2中P": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 700,
+          "modifier": "",
+          "dGaugeGain": 2500,
+          "saGaugeGain": 700,
+          "dGaugeChip": -4000,
+          "dGaugeChipPunishCounter": -6000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "2中K": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 600,
+          "modifier": "始動補正20%",
+          "dGaugeGain": 2500,
+          "saGaugeGain": 600,
+          "dGaugeChip": -4000,
+          "dGaugeChipPunishCounter": -6000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "2強P": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "",
+          "dGaugeGain": 2500,
+          "saGaugeGain": 1000,
+          "dGaugeChip": -7500,
+          "dGaugeChipPunishCounter": -8000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "全般"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "2強K": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "始動補正15%＋コンボ補正20%",
+          "dGaugeGain": 2500,
+          "saGaugeGain": 1000,
+          "dGaugeChip": -4000,
+          "dGaugeChipPunishCounter": -10000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "全般"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "J弱P": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 300,
+          "modifier": "",
+          "dGaugeGain": 500,
+          "saGaugeGain": 300,
+          "dGaugeChip": -1500,
+          "dGaugeChipPunishCounter": -2000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "J弱K": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 300,
+          "modifier": "",
+          "dGaugeGain": 500,
+          "saGaugeGain": 300,
+          "dGaugeChip": -1500,
+          "dGaugeChipPunishCounter": -2000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "J中P": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 700,
+          "modifier": "",
+          "dGaugeGain": 1000,
+          "saGaugeGain": 500,
+          "dGaugeChip": -3000,
+          "dGaugeChipPunishCounter": -4000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "J中K": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 700,
+          "modifier": "",
+          "dGaugeGain": 1000,
+          "saGaugeGain": 500,
+          "dGaugeChip": -2500,
+          "dGaugeChipPunishCounter": -4000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "J強P": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "",
+          "dGaugeGain": 2000,
+          "saGaugeGain": 1000,
+          "dGaugeChip": -4000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "J強K": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 900,
+          "modifier": "",
+          "dGaugeGain": 2000,
+          "saGaugeGain": 1000,
+          "dGaugeChip": -4000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "仁義の一刀": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 1000,
+          "modifier": "",
+          "dGaugeGain": 2000,
+          "saGaugeGain": 1000,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "頑強な跳舞": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 1000,
+          "modifier": "",
+          "dGaugeGain": 3000,
+          "saGaugeGain": 1000,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -8000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "規律の躍動": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 900,
+          "modifier": "始動補正30%＋コンボ補正20%",
+          "dGaugeGain": 3000,
+          "saGaugeGain": 600,
+          "dGaugeChip": -4000,
+          "dGaugeChipPunishCounter": -10000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SAすべて"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "不敵の調べ": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "コンボ補正30%",
+          "dGaugeGain": 1000,
+          "saGaugeGain": 500,
+          "dGaugeChip": -6000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SAすべて"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "鎮圧": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 2000,
+          "modifier": "",
+          "dGaugeGain": 2500,
+          "saGaugeGain": 1500,
+          "dGaugeChip": null,
+          "dGaugeChipPunishCounter": null,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "追跡": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 0,
+          "modifier": "",
+          "dGaugeGain": 0,
+          "saGaugeGain": 0,
+          "dGaugeChip": 0,
+          "dGaugeChipPunishCounter": 0,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "無情の拳": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "コンボ補正20%",
+          "dGaugeGain": 1000,
+          "saGaugeGain": 500,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "全般"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "無情の拳（ホールド）": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 1000,
+          "modifier": "コンボ補正20%",
+          "dGaugeGain": 1000,
+          "saGaugeGain": 500,
+          "dGaugeChip": -10000,
+          "dGaugeChipPunishCounter": -10000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "全般"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "弱大義の巨腕": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "",
+          "dGaugeGain": 2000,
+          "saGaugeGain": 800,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA3のみ"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "中大義の巨腕": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 900,
+          "modifier": "",
+          "dGaugeGain": 2000,
+          "saGaugeGain": 800,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA3のみ"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "強大義の巨腕": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 1000,
+          "modifier": "",
+          "dGaugeGain": 2000,
+          "saGaugeGain": 800,
+          "dGaugeChip": -6000,
+          "dGaugeChipPunishCounter": -8000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA3のみ"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "追撃": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "始動補正10%",
+          "dGaugeGain": 2000,
+          "saGaugeGain": 800,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -10000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA3のみ"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "OD大義の巨腕": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 1000,
+          "modifier": "",
+          "dGaugeGain": 0,
+          "saGaugeGain": 800,
+          "dGaugeChip": -6000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA2以上"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "OD追撃": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "始動補正10%＋コンボ補正15%",
+          "dGaugeGain": 0,
+          "saGaugeGain": 800,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -10000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA2以上"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "弱厳酷な岩肩": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 1000,
+          "modifier": "",
+          "dGaugeGain": 2000,
+          "saGaugeGain": 1200,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA3のみ"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "中厳酷な岩肩": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 1100,
+          "modifier": "",
+          "dGaugeGain": 2000,
+          "saGaugeGain": 1200,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA3のみ"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "強厳酷な岩肩": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 1200,
+          "modifier": "",
+          "dGaugeGain": 2000,
+          "saGaugeGain": 1000,
+          "dGaugeChip": -6000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA3のみ"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "過剰な正義": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 1600,
+          "modifier": "",
+          "dGaugeGain": 8000,
+          "saGaugeGain": 2000,
+          "dGaugeChip": -8000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "OD厳酷な岩肩": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 1200,
+          "modifier": "",
+          "dGaugeGain": 0,
+          "saGaugeGain": 1000,
+          "dGaugeChip": -6000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA3のみ"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "OD過剰な正義": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 1600,
+          "modifier": "",
+          "dGaugeGain": 8000,
+          "saGaugeGain": 2000,
+          "dGaugeChip": -8000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "息吹の円筒": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 600,
+          "modifier": "",
+          "dGaugeGain": 1000,
+          "saGaugeGain": 600,
+          "dGaugeChip": -2000,
+          "dGaugeChipPunishCounter": -3000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA3のみ"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "弱息吹の震撼": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "",
+          "dGaugeGain": 2000,
+          "saGaugeGain": 800,
+          "dGaugeChip": -3000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA3のみ"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "中息吹の震撼": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "",
+          "dGaugeGain": 2000,
+          "saGaugeGain": 800,
+          "dGaugeChip": -3000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA3のみ"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "強息吹の震撼": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "",
+          "dGaugeGain": 2000,
+          "saGaugeGain": 800,
+          "dGaugeChip": -3000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA3のみ"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "息吹の震撼(飛び道具)": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 700,
+          "modifier": "コンボ補正20%",
+          "dGaugeGain": 1000,
+          "saGaugeGain": 600,
+          "dGaugeChip": -2500,
+          "dGaugeChipPunishCounter": -3000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "OD息吹の円筒": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 600,
+          "modifier": "コンボ補正20%",
+          "dGaugeGain": 0,
+          "saGaugeGain": 600,
+          "dGaugeChip": -2500,
+          "dGaugeChipPunishCounter": -3000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA2以上"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "OD弱息吹の震撼": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "コンボ補正20%",
+          "dGaugeGain": 0,
+          "saGaugeGain": 800,
+          "dGaugeChip": -3000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA2以上"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "OD中息吹の震撼": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "コンボ補正20%",
+          "dGaugeGain": 0,
+          "saGaugeGain": 800,
+          "dGaugeChip": -3000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA2以上"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "OD強息吹の震撼": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "コンボ補正20%",
+          "dGaugeGain": 0,
+          "saGaugeGain": 800,
+          "dGaugeChip": -3000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA2以上"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "OD息吹の震撼(飛び道具)": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 1000,
+          "modifier": "コンボ補正20%",
+          "dGaugeGain": 0,
+          "saGaugeGain": 600,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -6000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "弱神気の巨巌": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "始動補正20%＋コンボ補正20%",
+          "dGaugeGain": 1000,
+          "saGaugeGain": 600,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -3000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA3のみ"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "中神気の巨巌": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "始動補正20%＋コンボ補正20%",
+          "dGaugeGain": 1000,
+          "saGaugeGain": 600,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -3000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA3のみ"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "強神気の巨巌": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "始動補正20%＋コンボ補正20%",
+          "dGaugeGain": 1000,
+          "saGaugeGain": 600,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -3000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA3のみ"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "神気の巨巌(飛び道具)": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "始動補正20%＋コンボ補正20%",
+          "dGaugeGain": 1000,
+          "saGaugeGain": 600,
+          "dGaugeChip": -3000,
+          "dGaugeChipPunishCounter": -3000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "OD神気の巨巌(弱中岩設置)": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "始動補正20%＋コンボ補正20%",
+          "dGaugeGain": 0,
+          "saGaugeGain": 600,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -3000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA2以上"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "OD神気の巨巌(弱強岩設置)": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "始動補正20%＋コンボ補正20%",
+          "dGaugeGain": 0,
+          "saGaugeGain": 600,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -3000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA2以上"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "OD神気の巨巌(中強岩設置)": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "始動補正20%＋コンボ補正20%",
+          "dGaugeGain": 0,
+          "saGaugeGain": 600,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -3000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": "SA2以上"
+        }
+      ],
+      "cancelableSuperArtNames": [
+        "SA3"
+      ],
+      "sharesModifierAcrossHits": false
+    },
+    "OD神気の巨巌(飛び道具)": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "始動補正20%＋コンボ補正20%",
+          "dGaugeGain": 0,
+          "saGaugeGain": 600,
+          "dGaugeChip": -3000,
+          "dGaugeChipPunishCounter": -3000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "鬼気迫る尋問": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 1600,
+          "modifier": "",
+          "dGaugeGain": 5000,
+          "saGaugeGain": 3000,
+          "dGaugeChip": 0,
+          "dGaugeChipPunishCounter": -10000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "OD鬼気迫る尋問": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 2200,
+          "modifier": "",
+          "dGaugeGain": 0,
+          "saGaugeGain": 3000,
+          "dGaugeChip": 0,
+          "dGaugeChipPunishCounter": -10000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "不撓の警衛": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 1500,
+          "modifier": "",
+          "dGaugeGain": 5000,
+          "saGaugeGain": 1000,
+          "dGaugeChip": -3000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "倫理の崩壊": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 1500,
+          "modifier": "始動補正30%＋コンボ補正20%",
+          "dGaugeGain": 5000,
+          "saGaugeGain": 1200,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "SA1": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 2000,
+          "modifier": "",
+          "dGaugeGain": 0,
+          "saGaugeGain": -10000,
+          "dGaugeChip": -2500,
+          "dGaugeChipPunishCounter": -5000,
+          "minDamageGuaranteePercent": 30,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "SA2": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 3000,
+          "modifier": "",
+          "dGaugeGain": 0,
+          "saGaugeGain": -20000,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -10000,
+          "minDamageGuaranteePercent": 40,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "SA3": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 4000,
+          "modifier": "",
+          "dGaugeGain": 0,
+          "saGaugeGain": -30000,
+          "dGaugeChip": -7500,
+          "dGaugeChipPunishCounter": -15000,
+          "minDamageGuaranteePercent": 50,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "CA": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 4500,
+          "modifier": "",
+          "dGaugeGain": 0,
+          "saGaugeGain": -30000,
+          "dGaugeChip": -10000,
+          "dGaugeChipPunishCounter": -20000,
+          "minDamageGuaranteePercent": 50,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "豪胆な制裁": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 1200,
+          "modifier": "即時補正20%",
+          "dGaugeGain": 2000,
+          "saGaugeGain": 2000,
+          "dGaugeChip": 0,
+          "dGaugeChipPunishCounter": -10000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "処罰の天秤": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 1200,
+          "modifier": "即時補正20%",
+          "dGaugeGain": 2000,
+          "saGaugeGain": 2000,
+          "dGaugeChip": 0,
+          "dGaugeChipPunishCounter": -10000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "前ステップ": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 0,
+          "modifier": "",
+          "dGaugeGain": 0,
+          "saGaugeGain": 0,
+          "dGaugeChip": 0,
+          "dGaugeChipPunishCounter": 0,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "バックステップ": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 0,
+          "modifier": "",
+          "dGaugeGain": 0,
+          "saGaugeGain": 0,
+          "dGaugeChip": 0,
+          "dGaugeChipPunishCounter": 0,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "インパクト": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 800,
+          "modifier": "始動補正20%",
+          "dGaugeGain": 0,
+          "saGaugeGain": 0,
+          "dGaugeChip": -5000,
+          "dGaugeChipPunishCounter": -15000,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "ドライブリバーサル（ガード時）": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 500,
+          "modifier": "",
+          "dGaugeGain": 0,
+          "saGaugeGain": 0,
+          "dGaugeChip": 0,
+          "dGaugeChipPunishCounter": 0,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "ドライブリバーサル（起き上がり時）": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 500,
+          "modifier": "",
+          "dGaugeGain": 0,
+          "saGaugeGain": 0,
+          "dGaugeChip": 0,
+          "dGaugeChipPunishCounter": 0,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "パリィ": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 0,
+          "modifier": "",
+          "dGaugeGain": -5000,
+          "saGaugeGain": 0,
+          "dGaugeChip": 0,
+          "dGaugeChipPunishCounter": 0,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "ジャストパリィ（打撃）": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 0,
+          "modifier": "始動補正50%",
+          "dGaugeGain": null,
+          "saGaugeGain": null,
+          "dGaugeChip": null,
+          "dGaugeChipPunishCounter": null,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "ジャストパリィ（飛び道具）": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 0,
+          "modifier": "始動補正50%",
+          "dGaugeGain": null,
+          "saGaugeGain": null,
+          "dGaugeChip": null,
+          "dGaugeChipPunishCounter": null,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "パリィドライブラッシュ": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 0,
+          "modifier": "乗算補正15%",
+          "dGaugeGain": 0,
+          "saGaugeGain": 0,
+          "dGaugeChip": 0,
+          "dGaugeChipPunishCounter": 0,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    },
+    "キャンセルラッシュ": {
+      "isMultiHit": false,
+      "hits": [
+        {
+          "damage": 0,
+          "modifier": "乗算補正15%",
+          "dGaugeGain": -30000,
+          "saGaugeGain": 0,
+          "dGaugeChip": 0,
+          "dGaugeChipPunishCounter": 0,
+          "minDamageGuaranteePercent": null,
+          "dGaugeGainDuringRush": null,
+          "cancelType": null
+        }
+      ],
+      "cancelableSuperArtNames": [],
+      "sharesModifierAcrossHits": false
+    }
   }
 }

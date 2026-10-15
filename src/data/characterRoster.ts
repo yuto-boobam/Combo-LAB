@@ -66,6 +66,7 @@ const ROSTER_NAMES: { id: string; name: string }[] = [
   { id: 'alex', name: 'アレックス' },
   { id: 'ingrid', name: 'イングリッド' },
   { id: 'yasmin', name: 'ヤスミン' },
+  { id: 'arjun', name: 'アルジュン' },
 ];
 
 export function createInitialCharacterRoster(): Character[] {
