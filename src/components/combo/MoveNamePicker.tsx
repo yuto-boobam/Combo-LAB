@@ -194,7 +194,11 @@ function CharacterMoveGroupBody({
 }) {
   const addMoveDefinition = useAppStore((state) => state.addMoveDefinition);
   const deleteMoveDefinition = useAppStore((state) => state.deleteMoveDefinition);
+  const renameMoveDefinition = useAppStore((state) => state.renameMoveDefinition);
   const [draftName, setDraftName] = useState('');
+  // 技名を間違えて登録した場合に削除→再登録せずに直せるようにする編集欄。公開中のWebでは
+  // 隠す（canConfigureMoveDefinitionsLocally参照。普段コンボを組むだけの利用者には不要なため）
+  const [editingMoveId, setEditingMoveId] = useState<string | null>(null);
 
   const handleAdd = () => {
     const trimmed = draftName.trim();
@@ -209,26 +213,52 @@ function CharacterMoveGroupBody({
     <div style={{ display: 'grid', gap: 8 }}>
       {moves.length > 0 && (
         <div style={styles.buttonRow}>
-          {moves.map((move) => (
-            <div key={move.id} style={styles.managedPillWrapper}>
-              <MovePill
-                label={move.name}
-                active={value === move.name}
-                onClick={() => onChange(move.name)}
-              />
-              <button
-                type="button"
-                title="この技を削除"
-                style={styles.removeButton}
-                onClick={() => {
-                  const ok = window.confirm(`「${move.name}」を削除しますか？`);
-                  if (ok) deleteMoveDefinition(characterId, move.id);
+          {moves.map((move) =>
+            editingMoveId === move.id ? (
+              <input
+                key={move.id}
+                type="text"
+                className="input-field"
+                autoFocus
+                style={styles.addInput}
+                value={move.name}
+                onChange={(event) => renameMoveDefinition(characterId, move.id, event.target.value)}
+                onBlur={() => setEditingMoveId(null)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === 'Escape') setEditingMoveId(null);
                 }}
-              >
-                ×
-              </button>
-            </div>
-          ))}
+              />
+            ) : (
+              <div key={move.id} style={styles.managedPillWrapper}>
+                <MovePill
+                  label={move.name}
+                  active={value === move.name}
+                  onClick={() => onChange(move.name)}
+                />
+                {canConfigureMoveDefinitionsLocally() && (
+                  <button
+                    type="button"
+                    title="技名を変更（登録済みのコンボ木にも反映されます）"
+                    style={styles.removeButton}
+                    onClick={() => setEditingMoveId(move.id)}
+                  >
+                    ✏️
+                  </button>
+                )}
+                <button
+                  type="button"
+                  title="この技を削除"
+                  style={styles.removeButton}
+                  onClick={() => {
+                    const ok = window.confirm(`「${move.name}」を削除しますか？`);
+                    if (ok) deleteMoveDefinition(characterId, move.id);
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            ),
+          )}
         </div>
       )}
 
@@ -350,6 +380,7 @@ function SpecialMoveGroupBody({
 }) {
   const addMoveDefinition = useAppStore((state) => state.addMoveDefinition);
   const deleteMoveDefinition = useAppStore((state) => state.deleteMoveDefinition);
+  const renameMoveDefinition = useAppStore((state) => state.renameMoveDefinition);
   const setMoveDefinitionShortName = useAppStore((state) => state.setMoveDefinitionShortName);
   const setMoveDefinitionHasSpecialVariant = useAppStore(
     (state) => state.setMoveDefinitionHasSpecialVariant,
@@ -531,6 +562,19 @@ function SpecialMoveGroupBody({
                 onChange={(event) =>
                   setMoveDefinitionShortName(characterId, pickingMove.id, event.target.value)
                 }
+              />
+            </fieldset>
+          )}
+
+          {canConfigureMoveDefinitionsLocally() && (
+            <fieldset style={styles.fieldset}>
+              <legend style={styles.legend}>技名（登録済みのコンボ木・派生技の制約にも反映されます）</legend>
+              <input
+                type="text"
+                className="input-field"
+                style={styles.addInput}
+                value={pickingMove.name}
+                onChange={(event) => renameMoveDefinition(characterId, pickingMove.id, event.target.value)}
               />
             </fieldset>
           )}

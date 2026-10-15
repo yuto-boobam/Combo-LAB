@@ -430,6 +430,37 @@ describe('生ラッシュ/キャンセルラッシュに続く技への「ラッ
     expect(findNodeByMoveName(tree.root, 'CA').attributes).toEqual([]);
   });
 
+  it('renameMoveDefinition: 木に焼き込まれたノード名（強度プレフィックス付き）も新しい技名に置き換わる', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const store = useAppStore.getState();
+    const moveId = store.addMoveDefinition(characterId, 'special', '大儀の巨腕');
+    const treeId = store.createComboTree(characterId, '2中K始動');
+    const rootId = getCharacter(characterId).comboTrees.find((t) => t.id === treeId)!.root.id;
+    store.addChildNode(characterId, treeId, rootId, '弱大儀の巨腕');
+
+    store.renameMoveDefinition(characterId, moveId, '大義の巨腕');
+
+    const character = getCharacter(characterId);
+    expect(character.moveList.find((m) => m.id === moveId)!.name).toBe('大義の巨腕');
+    const tree = character.comboTrees.find((t) => t.id === treeId)!;
+    expect(findNodeByMoveName(tree.root, '弱大義の巨腕')).toBeTruthy();
+  });
+
+  it('renameMoveDefinition: 他の技のrequiredPrecedingMoveNameが旧名を参照していた場合も新名に更新される', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const store = useAppStore.getState();
+    const baseMoveId = store.addMoveDefinition(characterId, 'special', '大儀の巨腕');
+    const followUpId = store.addMoveDefinition(characterId, 'special', '追撃');
+    store.setMoveDefinitionRequiredPrecedingMoveName(characterId, followUpId, '大儀の巨腕');
+
+    store.renameMoveDefinition(characterId, baseMoveId, '大義の巨腕');
+
+    const character = getCharacter(characterId);
+    expect(character.moveList.find((m) => m.id === followUpId)!.requiredPrecedingMoveName).toBe(
+      '大義の巨腕',
+    );
+  });
+
   it('setNodeAttributes: SAノードへ手動でrush属性を設定しようとしても除去される', () => {
     const characterId = useAppStore.getState().characters[0].id;
     const store = useAppStore.getState();

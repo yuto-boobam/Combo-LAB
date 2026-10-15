@@ -534,6 +534,17 @@ function removeMoveNode(root: MoveNode, targetId: string): MoveNode {
   };
 }
 
+/** 木全体を辿り、moveNameに旧名(oldName)が含まれるノードがあれば新名(newName)に置き換える。
+ * `${強度}${技名}`・`${技名}(${特殊性能})`のどちらの焼き込みパターンでも対応できるよう、
+ * 完全一致ではなく部分文字列として置換する（renameMoveDefinition参照） */
+function renameMoveNameInTree(node: MoveNode, oldName: string, newName: string): MoveNode {
+  return {
+    ...node,
+    moveName: node.moveName.includes(oldName) ? node.moveName.split(oldName).join(newName) : node.moveName,
+    children: node.children.map((child) => renameMoveNameInTree(child, oldName, newName)),
+  };
+}
+
 /** characterId・treeId を辿って、その木の root だけを updater で差し替える */
 function updateComboTreeRoot(
   characters: Character[],
@@ -692,6 +703,15 @@ export type AppState = {
     shortName?: string,
   ) => string;
   deleteMoveDefinition: (characterId: string, moveId: string) => void;
+  /**
+   * 技名を変更する。SA以外（特殊技・必殺技）は、確定済みのコンボ木のノードで
+   * `${強度}${技名}`や`${技名}(${特殊性能})`のように旧名を含む形で焼き込まれているため、
+   * 単にmoveList側のnameを書き換えるだけでは木の表示が古い名前のまま残ってしまう。
+   * そのため、同じキャラの全comboTreesのMoveNode.moveNameに旧名が含まれていれば新名に
+   * 置き換え、他の技のrequiredPrecedingMoveName（旧名を参照していた場合）も合わせて
+   * 更新する（2026-10-15ユーザー指摘：技名を間違えて登録した場合、削除して作り直す
+   * しかなく、既存のコンボ木ノードも道連れで壊れてしまっていた）
+   */
   renameMoveDefinition: (characterId: string, moveId: string, name: string) => void;
   /** 必殺技の呼び名（ノード表示用の短い名前）を編集する */
   setMoveDefinitionShortName: (characterId: string, moveId: string, shortName: string) => void;
@@ -1247,17 +1267,39 @@ export const useAppStore = create<AppState>()(
 
       renameMoveDefinition: (characterId, moveId, name) => {
         set((state) => ({
-          characters: state.characters.map((character) =>
-            character.id === characterId
-              ? {
-                  ...character,
-                  moveList: character.moveList.map((move) =>
-                    move.id === moveId ? { ...move, name } : move,
-                  ),
-                  updatedAt: new Date().toISOString(),
+          characters: state.characters.map((character) => {
+            if (character.id !== characterId) return character;
+
+            const target = character.moveList.find((move) => move.id === moveId);
+            if (!target) return character;
+
+            const oldName = target.name;
+            if (!oldName || oldName === name) {
+              return {
+                ...character,
+                moveList: character.moveList.map((move) =>
+                  move.id === moveId ? { ...move, name } : move,
+                ),
+                updatedAt: new Date().toISOString(),
+              };
+            }
+
+            return {
+              ...character,
+              moveList: character.moveList.map((move) => {
+                if (move.id === moveId) return { ...move, name };
+                if (move.requiredPrecedingMoveName === oldName) {
+                  return { ...move, requiredPrecedingMoveName: name };
                 }
-              : character,
-          ),
+                return move;
+              }),
+              comboTrees: character.comboTrees.map((tree) => ({
+                ...tree,
+                root: renameMoveNameInTree(tree.root, oldName, name),
+              })),
+              updatedAt: new Date().toISOString(),
+            };
+          }),
         }));
       },
 
