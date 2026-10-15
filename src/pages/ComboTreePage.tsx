@@ -6,7 +6,7 @@
 // 1キャラは始動技ごとに複数の木（森）を持つ。すべての木は1本ずつのカード画面に分けず、
 // この1つのキャンバス内に縦に並べて同時表示する（木ごとにラベルを付けて見分ける）。
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAppStore, useVisibleCharacters } from '../store';
 import Header from '../components/Header';
 import { MoveNodeCircle } from '../components/MoveNodeCircle';
@@ -22,7 +22,7 @@ import { resolveBorderColorKind, NODE_LINE_COLOR_VAR } from '../utils/nodeVisual
 import { findNodeInComboTrees } from '../utils/comboTreeSearch';
 import { startNodeDrag } from '../utils/nodeDragController';
 import { nodeWidthFor, GROUP_PILL_WIDTH } from '../utils/nodeSizing';
-import { applyManualLineBreaks, resolveDisplayLabel } from '../utils/textDisplay';
+import { resolveDisplayLabel } from '../utils/textDisplay';
 import { parseStarterMoveOptionsText, serializeStarterMoveOptions } from '../utils/starterMoveOptions';
 import { TUTORIAL_CHARACTER_ID } from '../data/tutorialCharacter';
 import {
@@ -46,6 +46,7 @@ import {
   CANVAS_PADDING,
   DRAWER_WIDTH,
   TREE_BLOCK_GAP,
+  GROUP_ROW_GAP,
   EXIT_TRANSITION_MS,
   MIN_ZOOM,
   MAX_ZOOM,
@@ -79,9 +80,11 @@ const GENERIC_STARTER_LIST_ROW_HEIGHT = 16;
 function shiftPositions(
   positions: Map<string, NodePosition>,
   offsetY: number,
+  // グループ表示モードで、同じ用途のグループを横並びにする時だけ使う（2026-10-14ユーザー要望）
+  offsetX = 0,
 ): Map<string, NodePosition> {
   const shifted = new Map<string, NodePosition>();
-  positions.forEach((pos, id) => shifted.set(id, { ...pos, y: pos.y + offsetY }));
+  positions.forEach((pos, id) => shifted.set(id, { ...pos, x: pos.x + offsetX, y: pos.y + offsetY }));
   return shifted;
 }
 
@@ -122,6 +125,7 @@ export function ComboTreePage() {
   const toggleGroupExpanded = useAppStore((state) => state.toggleGroupExpanded);
   const collapseAllGroups = useAppStore((state) => state.collapseAllGroups);
   const renameComboGroup = useAppStore((state) => state.renameComboGroup);
+  const setComboGroupPurpose = useAppStore((state) => state.setComboGroupPurpose);
   const matchModeAnchorId = useAppStore((state) => state.matchModeAnchorId);
   const setMatchSelectedIds = useAppStore((state) => state.setMatchSelectedIds);
   const matchedAnchorIds = useAppStore((state) => state.matchedAnchorIds);
@@ -530,6 +534,24 @@ export function ComboTreePage() {
     [character],
   );
 
+  // グループ表示モードで、同じ用途のグループを1ブロックにまとめるための参照（2026-10-14ユーザー要望）
+  const groupPurposeById = useMemo(
+    () => new Map((character?.namedComboGroups ?? []).map((group) => [group.id, group.purpose])),
+    [character],
+  );
+  // 用途の入力時にこれまで使った用途をサジェストできるようにする（datalist用）
+  const existingGroupPurposes = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          (character?.namedComboGroups ?? [])
+            .map((group) => group.purpose)
+            .filter((purpose): purpose is string => Boolean(purpose)),
+        ),
+      ),
+    [character],
+  );
+
   // ── すべての木を縦に積み上げて1つのキャンバスにする。
   // 各木は描画直前に buildGroupView で「表示用の木」に変換してからレイアウト計算に渡す
   // （折りたたまれたグループ区間を1個の合成ノードに差し替える。実データには一切手を入れない）
@@ -623,57 +645,87 @@ export function ComboTreePage() {
       }
     });
 
+    // 同じ「用途」(NamedComboGroup.purpose)を持つグループは縦に積まず、1行に横並びで
+    // まとめる（用途未設定のグループはこれまで通り1グループ=1行）。用途限定の小さな
+    // グループが増えるほど画面が縦に肥大化する問題の解消策（2026-10-14ユーザー要望）
+    const rows: { purpose?: string; representatives: GroupOccurrence[] }[] = [];
+    const rowIndexByPurpose = new Map<string, number>();
     occurrencesByGroupId.forEach((occurrenceList) => {
       const [representative] = occurrenceList;
-      const viewRoot = representative.root;
-      // TreeBlockと同じ形に収めるための表示専用の合成データ。実際のcomboTreesには存在しない
-      const syntheticTree: ComboTree = {
-        id: `group-occurrence-${representative.memberIds[0]}`,
-        label: `${representative.groupName} ・ ${representative.treeLabel}`,
-        root: viewRoot,
-      };
+      const purpose = groupPurposeById.get(representative.groupId);
 
-      const nodeWidths: Record<string, number> = {};
-      collectNodeWidths(viewRoot, nodeWidths);
-      const layout = computeTreeLayout(viewRoot, collapsedSet, nodeHeights, TREE_LAYOUT_CONFIG, nodeWidths);
-
-      const columns: TaggedColumn[] = [];
-      const visit = (node: MoveNode, depth: number) => {
-        if (node.children.length === 0) return;
-        if (!isNodeExpanded(node, collapsedSet)) return;
-
-        columns.push({ parentId: node.id, nodes: node.children, depth, treeId: syntheticTree.id });
-        for (const child of node.children) {
-          visit(child, depth + 1);
+      if (purpose) {
+        const existingRowIndex = rowIndexByPurpose.get(purpose);
+        if (existingRowIndex !== undefined) {
+          rows[existingRowIndex].representatives.push(representative);
+          return;
         }
-      };
-      visit(viewRoot, 0);
+        rowIndexByPurpose.set(purpose, rows.length);
+      }
+      rows.push({ purpose, representatives: [representative] });
+    });
 
+    rows.forEach((row) => {
+      let cursorX = 0;
+      let rowHeight = 0;
       const offsetY = cursorY;
-      shiftPositions(layout.positions, offsetY).forEach((pos, id) => positions.set(id, pos));
-      layout.dropZones.forEach((dropZone) =>
-        dropZones.push({ ...dropZone, y: dropZone.y + offsetY, treeId: syntheticTree.id }),
-      );
-      buildParentMap(viewRoot).forEach((parentId, id) => parentOf.set(id, parentId));
 
-      blocks.push({
-        tree: syntheticTree,
-        viewRoot,
-        offsetY,
-        columns,
-        groupId: representative.groupId,
-        groupName: representative.groupName,
-        treeLabel: representative.treeLabel,
+      row.representatives.forEach((representative, indexInRow) => {
+        const viewRoot = representative.root;
+        // TreeBlockと同じ形に収めるための表示専用の合成データ。実際のcomboTreesには存在しない
+        const syntheticTree: ComboTree = {
+          id: `group-occurrence-${representative.memberIds[0]}`,
+          label: `${representative.groupName} ・ ${representative.treeLabel}`,
+          root: viewRoot,
+        };
+
+        const nodeWidths: Record<string, number> = {};
+        collectNodeWidths(viewRoot, nodeWidths);
+        const layout = computeTreeLayout(viewRoot, collapsedSet, nodeHeights, TREE_LAYOUT_CONFIG, nodeWidths);
+
+        const columns: TaggedColumn[] = [];
+        const visit = (node: MoveNode, depth: number) => {
+          if (node.children.length === 0) return;
+          if (!isNodeExpanded(node, collapsedSet)) return;
+
+          columns.push({ parentId: node.id, nodes: node.children, depth, treeId: syntheticTree.id });
+          for (const child of node.children) {
+            visit(child, depth + 1);
+          }
+        };
+        visit(viewRoot, 0);
+
+        const offsetX = cursorX;
+        shiftPositions(layout.positions, offsetY, offsetX).forEach((pos, id) => positions.set(id, pos));
+        layout.dropZones.forEach((dropZone) =>
+          dropZones.push({ ...dropZone, x: dropZone.x + offsetX, y: dropZone.y + offsetY, treeId: syntheticTree.id }),
+        );
+        buildParentMap(viewRoot).forEach((parentId, id) => parentOf.set(id, parentId));
+
+        blocks.push({
+          tree: syntheticTree,
+          viewRoot,
+          offsetY,
+          columns,
+          groupId: representative.groupId,
+          groupName: representative.groupName,
+          treeLabel: representative.treeLabel,
+          purpose: row.purpose,
+          isFirstInRow: indexInRow === 0,
+        });
+        rowHeight = Math.max(rowHeight, layout.height);
+        cursorX += layout.width + GROUP_ROW_GAP;
       });
-      maxWidth = Math.max(maxWidth, layout.width);
-      cursorY += layout.height + TREE_BLOCK_GAP;
+
+      maxWidth = Math.max(maxWidth, cursorX - GROUP_ROW_GAP);
+      cursorY += rowHeight + TREE_BLOCK_GAP;
     });
 
     const totalHeight = blocks.length > 0 ? cursorY - TREE_BLOCK_GAP : 0;
     const layout: TreeLayout = { positions, dropZones, width: maxWidth, height: totalHeight };
 
     return { blocks, layout, parentOf, columns: blocks.flatMap((block) => block.columns) };
-  }, [groupOccurrences, collapsedSet, nodeHeights]);
+  }, [groupOccurrences, groupPurposeById, collapsedSet, nodeHeights]);
 
   const activeForest = treeViewMode === 'group' ? groupForest : forest;
 
@@ -960,6 +1012,8 @@ export function ComboTreePage() {
                     onStartCopyFrom={copyGroupFromGroupView}
                     onJumpTo={jumpToNodeInComboView}
                     onRenameGroup={(groupId, name) => renameComboGroup(character.id, groupId, name)}
+                    onSetGroupPurpose={(groupId, purpose) => setComboGroupPurpose(character.id, groupId, purpose)}
+                    existingGroupPurposes={existingGroupPurposes}
                     onStartGroupSync={startGroupSyncFromGroupView}
                     isGuest={isReadOnly}
                   />
@@ -1928,6 +1982,9 @@ type GroupTreeBlock = TreeBlock & {
   groupId: string;
   groupName: string;
   treeLabel: string;
+  // 同じ用途のグループをまとめた行の見出し表示に使う（2026-10-14ユーザー要望）
+  purpose?: string;
+  isFirstInRow: boolean;
 };
 
 type GroupForestLike = {
@@ -1946,6 +2003,8 @@ function GroupOverviewContent({
   onStartCopyFrom,
   onJumpTo,
   onRenameGroup,
+  onSetGroupPurpose,
+  existingGroupPurposes,
   onStartGroupSync,
   isGuest,
 }: {
@@ -1958,6 +2017,8 @@ function GroupOverviewContent({
   onStartCopyFrom: (nodeId: string) => void;
   onJumpTo: (nodeId: string) => void;
   onRenameGroup: (groupId: string, name: string) => void;
+  onSetGroupPurpose: (groupId: string, purpose: string) => void;
+  existingGroupPurposes: string[];
   onStartGroupSync: (nodeId: string) => void;
   isGuest: boolean;
 }) {
@@ -1978,14 +2039,34 @@ function GroupOverviewContent({
 
         return (
           <div key={block.tree.id}>
+            {/* 同じ用途のグループを横並びでまとめた行の見出し。行内の先頭ブロックにのみ
+                1回だけ出す（2026-10-14ユーザー要望） */}
+            {block.isFirstInRow && block.purpose && (
+              <div
+                style={{
+                  position: 'absolute',
+                  left: CANVAS_PADDING,
+                  top: CANVAS_PADDING + block.offsetY - 54,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                🏷️ {block.purpose}
+              </div>
+            )}
+
             <GroupOccurrenceHeader
               groupName={block.groupName}
               treeLabel={block.treeLabel}
+              purpose={block.purpose}
+              existingPurposes={existingGroupPurposes}
               x={rootPos.x}
               offsetY={block.offsetY}
               onStartCopy={() => onStartCopyFrom(rootId)}
               onJump={() => onJumpTo(rootId)}
               onRename={!isGuest ? (name) => onRenameGroup(block.groupId, name) : undefined}
+              onSetPurpose={!isGuest ? (purpose) => onSetGroupPurpose(block.groupId, purpose) : undefined}
               onSync={!isGuest ? () => onStartGroupSync(rootId) : undefined}
             />
 
@@ -2005,6 +2086,7 @@ function GroupOverviewContent({
                 isSelected={selectedNodeId === rootId}
                 onClick={() => onSelectNode(rootId)}
                 isExpanded={isNodeExpanded(block.viewRoot, collapsedSet)}
+                displayLabelOverride={block.groupName}
                 onToggleExpand={
                   block.viewRoot.children.length > 1 ? () => onToggleExpand(rootId) : undefined
                 }
@@ -2051,26 +2133,38 @@ function GroupOverviewContent({
 function GroupOccurrenceHeader({
   groupName,
   treeLabel,
+  purpose,
+  existingPurposes,
   x,
   offsetY,
   onStartCopy,
   onJump,
   onRename,
+  onSetPurpose,
   onSync,
 }: {
   groupName: string;
   treeLabel: string;
+  // 未設定なら単独行、設定済みなら同じ値を持つグループと横並びの1行にまとまる
+  purpose?: string;
+  // 用途入力時のサジェスト候補（同じキャラの他グループがすでに使っている用途の一覧）
+  existingPurposes: string[];
   x: number;
   offsetY: number;
   onStartCopy: () => void;
   onJump: () => void;
   // 未指定（ゲスト等）なら編集アイコン自体を出さない
   onRename?: (name: string) => void;
+  // 未指定（ゲスト等）なら用途編集アイコン自体を出さない
+  onSetPurpose?: (purpose: string) => void;
   // 未指定（ゲスト等）なら一括反映アイコン自体を出さない
   onSync?: () => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [draftName, setDraftName] = useState(groupName);
+  const [isEditingPurpose, setIsEditingPurpose] = useState(false);
+  const [draftPurpose, setDraftPurpose] = useState(purpose ?? '');
+  const purposeSuggestionsId = useId();
 
   const startEditing = () => {
     setDraftName(groupName);
@@ -2081,6 +2175,18 @@ function GroupOccurrenceHeader({
     setIsEditing(false);
     if (draftName.trim() && draftName.trim() !== groupName) {
       onRename?.(draftName.trim());
+    }
+  };
+
+  const startEditingPurpose = () => {
+    setDraftPurpose(purpose ?? '');
+    setIsEditingPurpose(true);
+  };
+
+  const commitEditingPurpose = () => {
+    setIsEditingPurpose(false);
+    if (draftPurpose.trim() !== (purpose ?? '')) {
+      onSetPurpose?.(draftPurpose.trim());
     }
   };
 
@@ -2095,8 +2201,13 @@ function GroupOccurrenceHeader({
         gap: 8,
         whiteSpace: 'nowrap',
       }}
+      // グループ名自体はこのすぐ下のノードに表示されるようになったため、ここでは
+      // アイコンだけを置く。どのツリーの出現箇所かはこのtitleでホバー確認できるようにする
+      // （2026-10-14ユーザー要望：親ノードの表示をグループ名に差し替えたことに伴い、
+      // 直前まであったここの文字ラベルは重複表示になるため廃止した）
+      title={`${groupName}（${treeLabel}）`}
     >
-      {isEditing ? (
+      {isEditing && (
         <input
           type="text"
           className="input-field"
@@ -2110,16 +2221,6 @@ function GroupOccurrenceHeader({
           }}
           style={{ fontSize: 14, fontWeight: 800, padding: '2px 6px', width: 160 }}
         />
-      ) : (
-        // 末尾に元のツリーラベル(treeLabel)を付けていたのをやめ、グループ名だけを表示する
-        // （2026-08-28ユーザー指摘：グループを作成した親ノードの名前が不要に付いている）。
-        // どのツリーの出現箇所かはtitleでホバー確認できるようにしておく
-        <span
-          style={{ fontWeight: 800, fontSize: 14, color: 'var(--text-primary)' }}
-          title={`${groupName}（${treeLabel}）`}
-        >
-          {applyManualLineBreaks(groupName)}
-        </span>
       )}
 
       {onRename && !isEditing && (
@@ -2131,6 +2232,47 @@ function GroupOccurrenceHeader({
           style={{ width: 20, height: 20, fontSize: 11 }}
         >
           ✏️
+        </button>
+      )}
+
+      {isEditingPurpose && (
+        <>
+          <input
+            type="text"
+            list={purposeSuggestionsId}
+            className="input-field"
+            autoFocus
+            placeholder="用途（空にすると解除）"
+            value={draftPurpose}
+            onChange={(event) => setDraftPurpose(event.target.value)}
+            onBlur={commitEditingPurpose}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') commitEditingPurpose();
+              if (event.key === 'Escape') setIsEditingPurpose(false);
+            }}
+            style={{ fontSize: 12, fontWeight: 700, padding: '2px 6px', width: 140 }}
+          />
+          <datalist id={purposeSuggestionsId}>
+            {existingPurposes.map((candidate) => (
+              <option key={candidate} value={candidate} />
+            ))}
+          </datalist>
+        </>
+      )}
+
+      {onSetPurpose && !isEditingPurpose && (
+        <button
+          type="button"
+          className="btn-icon"
+          onClick={startEditingPurpose}
+          title={
+            purpose
+              ? `用途を変更（現在: ${purpose}。同じ用途のグループは横並びの1ブロックにまとまります）`
+              : '用途を設定（同じ用途を持つグループ同士は横並びの1ブロックにまとまります）'
+          }
+          style={{ width: 20, height: 20, fontSize: 11, opacity: purpose ? 1 : 0.5 }}
+        >
+          🏷️
         </button>
       )}
 

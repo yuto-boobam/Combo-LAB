@@ -221,6 +221,10 @@ type Props = {
   // trueの間、枠をパルスさせて注意を引く（誘導ガイド向け。呼び出し側が
   // 「今このノードをクリックしてほしい」を判断する）
   isGuideTarget?: boolean;
+  // 指定時、ノードに表示する技名ラベルをこの文字列に差し替える（node.moveName/displayName
+  // 自体は変更しない、見かけだけの上書き）。「グループ」タブの各出現の先頭ノードに
+  // グループ名を表示するために使う（2026-10-14ユーザー要望）
+  displayLabelOverride?: string;
 };
 
 export function MoveNodeCircle({
@@ -242,6 +246,7 @@ export function MoveNodeCircle({
   isGroupSelected = false,
   groupBadge,
   isGuideTarget = false,
+  displayLabelOverride,
 }: Props) {
   const isLeaf = node.children.length === 0;
   const visual = resolveNodeVisualStyle(node.moveName, node.attributes);
@@ -253,7 +258,7 @@ export function MoveNodeCircle({
   // そのままに右側にだけ大きくしたい）
   const cornerFoldExtraWidth = cornerFolds.length * CORNER_FOLD_EXTRA_WIDTH_PER_BADGE;
 
-  const displayLabel = resolveDisplayLabel(node);
+  const displayLabel = displayLabelOverride ?? resolveDisplayLabel(node);
 
   const isPicked = isCopyAnchor || isCopySelected || isGroupAnchor || isGroupSelected;
   // 他のノードをドラッグ中、自分の上にカーソルが重なっているか、重なっているなら
@@ -460,9 +465,11 @@ export function MoveNodeCircle({
           WebkitBoxOrient: 'vertical',
         }}
         title={
-          isRoot && node.startingMoveOptions && node.startingMoveOptions.length > 0
-            ? `汎用コンボ（対象の始動技: ${node.startingMoveOptions.map((chain) => chain.join('→')).join('、')}）`
-            : node.moveName
+          displayLabelOverride
+            ? `${displayLabelOverride}（実際の技名: ${node.moveName}）`
+            : isRoot && node.startingMoveOptions && node.startingMoveOptions.length > 0
+              ? `汎用コンボ（対象の始動技: ${node.startingMoveOptions.map((chain) => chain.join('→')).join('、')}）`
+              : node.moveName
         }
       >
         {applyManualLineBreaks(displayLabel)}

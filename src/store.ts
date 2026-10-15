@@ -363,6 +363,7 @@ function normalizeNamedComboGroup(group: Partial<NamedComboGroup>): NamedComboGr
   return {
     id: typeof group.id === 'string' && group.id ? group.id : makeId(),
     name: group.name,
+    purpose: typeof group.purpose === 'string' && group.purpose ? group.purpose : undefined,
   };
 }
 
@@ -951,6 +952,12 @@ export type AppState = {
   detachNodeFromGroup: (characterId: string, treeId: string, nodeId: string) => void;
   /** 名前付きグループの名前を変更する（groupIdは変えないため、全出現箇所に一括で反映される） */
   renameComboGroup: (characterId: string, groupId: string, name: string) => void;
+  /**
+   * 名前付きグループの「用途」を設定・変更する（空文字なら解除）。グループ表示モードで、
+   * 同じ用途文字列を持つグループは縦に積まず1つの横並びブロックにまとめて表示される
+   * （2026-10-14ユーザー要望）
+   */
+  setComboGroupPurpose: (characterId: string, groupId: string, purpose: string) => void;
 
   /** 折りたたまれた区間のうち、展開表示中のものの先頭ノードIDの一覧（出現箇所ごとに独立） */
   expandedGroupIds: string[];
@@ -2255,6 +2262,27 @@ export const useAppStore = create<AppState>()(
                     ...character,
                     namedComboGroups: character.namedComboGroups.map((group) =>
                       group.id === groupId ? { ...group, name: trimmedName } : group,
+                    ),
+                  }
+                : character,
+            ),
+          };
+        });
+      },
+
+      setComboGroupPurpose: (characterId, groupId, purpose) => {
+        set((state) => {
+          const trimmedPurpose = purpose.trim();
+
+          return {
+            characters: state.characters.map((character) =>
+              character.id === characterId
+                ? {
+                    ...character,
+                    namedComboGroups: character.namedComboGroups.map((group) =>
+                      group.id === groupId
+                        ? { ...group, purpose: trimmedPurpose || undefined }
+                        : group,
                     ),
                   }
                 : character,
