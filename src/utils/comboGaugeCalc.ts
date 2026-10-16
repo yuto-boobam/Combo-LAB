@@ -385,28 +385,51 @@ function applyCriticalArtLookup(node: MoveNode, name: string): string {
 }
 
 /**
+ * moveNameが「SA1/SA2/SA3」のように「/」区切りで複数のSAを束ねたノードの技データ参照キーを、
+ * 実際に使った1つ（branchStats.resolvedSuperArtName）へ差し替える。SAはどれを使っても
+ * その後の経路が変わらないことが多いため、SA1本ずつに分岐させず1つのノードへまとめて
+ * 登録できるようにした（MoveNamePicker.tsxのSA欄・複数選択UI参照。2026-10-16ユーザー要望：
+ * 「SAの欄で複数同時に選択できるようにしたい...最終的にどのSAを利用したのかは末端ノードにて
+ * 選択する」）。まだ選んでいない（null）間は束ねた文字列のまま返す＝技データが見つからず
+ * 自動計算欄は空欄になる（他の未選択ケースと同じ扱い）
+ */
+function applyMultiSuperArtLookup(node: MoveNode, name: string): string {
+  if (!name.includes('/')) return name;
+  return node.branchStats?.resolvedSuperArtName ?? name;
+}
+
+/**
  * 技データベースを引く際のキーを求める。末端ノード（targetNodeそのもの）が
  * `branchStats.finishingSpecialVariant`を持っていれば、ノード自体は特殊性能を選ばず
  * 技名だけ（例:「SA1」）で置かれているだけなので、実際に使った特殊性能を合成したキー
  * （例:「SA1(Lv. 1)」）を使う。それ以外は従来通りnode.moveNameそのまま。
- * さらに、usesCAが付いたSA3ノードはapplyCriticalArtLookupでCAのキーへ、usesODが付いた
- * ノードはapplyOdVariantLookupでOD版専用のキーへ、それぞれ差し替える
+ * さらに、「SA1/SA2/SA3」のような束ねたSAノードはapplyMultiSuperArtLookupで実際に使った
+ * 1つの技名へ先に差し替えてから特殊性能を合成する（束ねたままだと`SA1/SA2/SA3(Lv. 1)`の
+ * ような存在しないキーになってしまうため。2026-10-16ユーザー指摘：束ねたノードでも
+ * Lv.等の特殊性能を選べないとバグの原因になる）。usesCAが付いたSA3ノードは
+ * applyCriticalArtLookupでCAのキーへ、usesODが付いたノードはapplyOdVariantLookupで
+ * OD版専用のキーへ、それぞれ差し替える
  */
 export function lookupMoveName(node: MoveNode, isTargetNode: boolean): string {
+  const resolvedMoveName = applyMultiSuperArtLookup(node, node.moveName);
   const variant = isTargetNode ? node.branchStats?.finishingSpecialVariant : null;
-  const baseName = variant ? `${node.moveName}(${variant})` : node.moveName;
+  const baseName = variant ? `${resolvedMoveName}(${variant})` : resolvedMoveName;
   return applyOdVariantLookup(node, applyCriticalArtLookup(node, baseName));
 }
 
 /**
- * SA(superArt)判定用に、moveNameから特殊性能の`(...)`部分を取り除いた「素の技名」を返す。
- * moveListに登録されているSAのMoveDefinition.nameは特殊性能を含まない素の名前
- * （例:「SA1」）なので、ノードのmoveNameが`SA1(Lv. 1)`のように特殊性能込みで確定している
- * 場合でも正しくSAとして検出できるようにする
+ * SA(superArt)判定用に、ノードの技データ参照名から特殊性能の`(...)`部分を取り除いた
+ * 「素の技名」を返す。moveListに登録されているSAのMoveDefinition.nameは特殊性能を含まない
+ * 素の名前（例:「SA1」）なので、ノードのmoveNameが`SA1(Lv. 1)`のように特殊性能込みで
+ * 確定している場合でも正しくSAとして検出できるようにする。「SA1/SA2/SA3」のように束ねた
+ * ノードは、先にapplyMultiSuperArtLookupで実際に使った1つへ解決してから判定する
+ * （2026-10-16ユーザー指摘：束ねたノードがSA判定から漏れ、パニッシュカウンター時の
+ * Dゲージ削り等が計算されなくなるバグの修正）
  */
-function baseMoveName(moveName: string): string {
-  const parenIndex = moveName.indexOf('(');
-  return parenIndex === -1 ? moveName : moveName.slice(0, parenIndex);
+function baseMoveName(node: MoveNode): string {
+  const resolved = applyMultiSuperArtLookup(node, node.moveName);
+  const parenIndex = resolved.indexOf('(');
+  return parenIndex === -1 ? resolved : resolved.slice(0, parenIndex);
 }
 
 /**
@@ -527,7 +550,7 @@ export function calculateBranchOpponentDGaugeChip(
     if (node.attributes.some((attribute) => attribute.type === 'whiff' || attribute.type === 'guard')) return;
 
     const isSuperArt = moveList.some(
-      (move) => move.name === baseMoveName(node.moveName) && move.category === 'superArt',
+      (move) => move.name === baseMoveName(node) && move.category === 'superArt',
     );
     const isPunishCounterNode = node.attributes.some((attribute) => attribute.type === 'punishCounter');
     if (!isSuperArt && !isPunishCounterNode) return;
@@ -643,7 +666,7 @@ function buildDGaugeContributions(
     hasAnyData = true;
 
     const isSuperArt = moveList.some(
-      (move) => move.name === baseMoveName(node.moveName) && move.category === 'superArt',
+      (move) => move.name === baseMoveName(node) && move.category === 'superArt',
     );
     // 歩きはラッシュ中でも例外的に回復できる（実機確認済み）。usesODが付いたノードも、
     // OD版として登録された数値（例: OD発動コストを織り込んだ-20000）自体が実際の
@@ -850,7 +873,7 @@ function buildFlatDamageHits(
 
     const stats = characterStats[lookupMoveName(node, isTargetNode)];
     const isSuperArt = moveList.some(
-      (move) => move.name === baseMoveName(node.moveName) && move.category === 'superArt',
+      (move) => move.name === baseMoveName(node) && move.category === 'superArt',
     );
     // キャンセルラッシュ/生ラッシュは名前で判定するシステム動作。加えて、チャージ等の
     // 「技データにdamage:0と明示登録されている＝実際にはダメージが存在しない行動」も同じ

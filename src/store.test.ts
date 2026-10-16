@@ -1184,6 +1184,7 @@ describe('一致箇所への一括反映機能', () => {
       isRushStart: false,
       usesCA: false,
       finishingSpecialVariant: null,
+      resolvedSuperArtName: null,
       finishingMoveOptions: [],
       startingMoveNames: null,
       startingMoveCancelHitIndex: null,

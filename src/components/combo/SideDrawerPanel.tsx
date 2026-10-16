@@ -657,11 +657,20 @@ const SPECIAL_MOVE_STRENGTH_PREFIXES: (MoveStrength | '')[] = ['弱', '中', '�
 // にもかからず自然に対象外になる）。マネージュ・ドレのメダルLvのように、必殺技側でも
 // 同じ仕組みを使えるようにする（2026-09-30ユーザー要望：この選択UIがSAにしか出ていなかった
 // 不具合の修正）。必殺技は強度ごとに選択肢（specialVariantsByStrength）が異なりうるため、
-// SAのフラットなspecialVariantOptionsとは別に、一致した強度の選択肢を引く
+// SAのフラットなspecialVariantOptionsとは別に、一致した強度の選択肢を引く。
+// 「SA1/SA2/SA3」のように「/」区切りで複数のSAを束ねたノードでは、束ねた文字列ではなく
+// branchStats.resolvedSuperArtName（末端で実際に選んだ1つ）を基準に判定する。選ぶ前は
+// 対象のSAがまだ定まらないためnull（2026-10-16ユーザー指摘：束ねたノードで特殊性能Lv.を
+// 選べないとCA同様のバグになる）
 function findFinishingSuperArtMove(
   moveList: MoveDefinition[],
-  moveName: string,
+  node: Pick<MoveNode, 'moveName' | 'branchStats'>,
 ): { name: string; specialVariantOptions: string[] } | null {
+  const moveName = node.moveName.includes('/')
+    ? (node.branchStats?.resolvedSuperArtName ?? null)
+    : node.moveName;
+  if (moveName === null) return null;
+
   for (const move of moveList) {
     if (!move.hasSpecialVariant) continue;
 
@@ -758,7 +767,7 @@ function ReadOnlyNodeView({
   // comboEndノード自身ではなく、そこから後に続くノード側（区間が2つ以上に分かれた側）で
   // 表示する（2026-10-09ユーザー指摘：comboEndノード自身を選んだ時には出ない不具合を修正）
   const okizemeRatingApplicable = comboDamageSegments.length > 1;
-  const finishingSuperArtMove = findFinishingSuperArtMove(moveList, selectedNode.moveName);
+  const finishingSuperArtMove = findFinishingSuperArtMove(moveList, selectedNode);
   const finishingMoveOptionPreviews =
     root && showStats
       ? buildFinishingMoveOptionPreviews(
@@ -1146,7 +1155,7 @@ function NodeEditor({
   // 表示する（2026-10-09ユーザー指摘：comboEndノード自身を選んだ時には出ない不具合を修正）
   const okizemeRatingApplicable = comboDamageSegments.length > 1;
   const requiredStartHitCondition = calculateRequiredStartHitCondition(root, selectedNode.id);
-  const finishingSuperArtMove = findFinishingSuperArtMove(moveList, selectedNode.moveName);
+  const finishingSuperArtMove = findFinishingSuperArtMove(moveList, selectedNode);
   const finishingMoveOptionPreviews = buildFinishingMoveOptionPreviews(
     characterId,
     moveStatsDatabase,

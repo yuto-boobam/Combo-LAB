@@ -192,6 +192,9 @@ export function BranchStatsEditor({
   // branchStatsはこのフィールドを持たない(undefined)ことがあるため、他の旧フィールドと同じく
   // ここで安全に初期化する（stats.finishingMoveOptionsを直接参照しない）
   const finishingMoveOptions = stats.finishingMoveOptions ?? [];
+  // ownMoveNameが「SA1/SA2/SA3」のように「/」区切りで複数のSAを束ねたものであれば、
+  // 束ねられた各SA名の一覧。束ねていない通常のノードではnull（SA欄の複数選択UI参照）
+  const superArtOptions = ownMoveName?.includes('/') ? ownMoveName.split('/') : null;
   // 計算式の内訳は普段は閉じておき、興味を持った人がボタンを押した時だけ見せる
   const [isFormulaOpen, setIsFormulaOpen] = useState(false);
   // Dゲージ増減／SAゲージ増加欄の表示モード。falseは合計（従来通りの編集可能な数値入力）、
@@ -417,6 +420,30 @@ export function BranchStatsEditor({
         className={highlightDamageFormula ? 'tutorial-guide-pulse' : undefined}
         style={{ display: 'grid', gap: 10, borderRadius: 10 }}
       >
+        {/* 「SA1/SA2/SA3」のように「/」区切りで複数のSAを束ねて登録したノード（MoveNamePicker.tsx
+            のSA欄・複数選択UI参照）では、この末端でどれを実際に使ったかを選ばせる。選ぶまでは
+            technique側の技データが見つからずダメージ等の自動計算欄が空欄のままになる
+            （2026-10-16ユーザー要望：「SAの欄で複数同時に選択できるようにしたい...最終的に
+            どのSAを利用したのかは末端ノードにて選択する」） */}
+        {superArtOptions && (
+          <div style={{ display: 'grid', gap: 4, fontSize: 11, fontWeight: 800, color: 'var(--text-secondary)' }}>
+            実際に使ったSA
+            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+              {superArtOptions.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => update({ resolvedSuperArtName: option })}
+                  style={caToggleButtonStyle(stats.resolvedSuperArtName === option, readOnly)}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* SA3は体力25%以下だとCA（クリティカルアーツ）という強化版になるが、入力自体は
             SA3と同じなので、木の中では別のノードとして置かず、SA3ノードの枝単位の状態
             （どちらで終えたか）として切り替える（2026-10-16ユーザー指摘：「SA3は最後に

@@ -50,6 +50,7 @@ function makeBranchStats(overrides: Partial<ComboBranchStats> = {}): ComboBranch
     isRushStart: false,
     usesCA: false,
     finishingSpecialVariant: null,
+    resolvedSuperArtName: null,
     finishingMoveOptions: [],
     startingMoveNames: null,
     startingMoveCancelHitIndex: null,
@@ -197,6 +198,22 @@ describe('calculateBranchOpponentDGaugeChip', () => {
     expect(
       calculateBranchOpponentDGaugeChip('ingrid', moveStatsDatabase, moveList, starter, 'sa'),
     ).toBe(2000);
+  });
+
+  it('「SA1/SA2」のように束ねたノードも、resolvedSuperArtNameで解決した後はSAとして扱われる（2026-10-16回帰）', () => {
+    const sa = makeNode('sa', 'SA1/SA2', { branchStats: makeBranchStats({ resolvedSuperArtName: 'SA1' }) });
+    const starter = makeNode('starter', '強P', { children: [sa] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      ryu: {
+        '強P': makeStats([makeHit({ dGaugeChipPunishCounter: 9999 })]),
+        SA1: makeStats([makeHit({ dGaugeChipPunishCounter: 2000 })]),
+      },
+    };
+    const moveList = [makeMove('SA1', 'superArt'), makeMove('SA2', 'superArt')];
+
+    // punishCounter属性が無くても、SAと判定されればdGaugeChipPunishCounterが加算される
+    expect(calculateBranchOpponentDGaugeChip('ryu', moveStatsDatabase, moveList, starter, 'sa')).toBe(2000);
   });
 
   it('末端のbranchStats.isJustParryStartがtrueなら合計を半分にする', () => {
@@ -1552,6 +1569,86 @@ describe('branchStats.usesCAによる参照キーの切り替え（SA3は体力2
 
     expect(
       calculateBranchDamage('ryu', moveStatsDatabase, [...moveList, makeMove('SA1', 'superArt')], starter, 'sa1'),
+    ).toBe(2900);
+  });
+});
+
+describe('branchStats.resolvedSuperArtNameによる参照キーの切り替え（「SA1/SA2/SA3」のように束ねたノードは末端で1つ選ぶ）', () => {
+  const moveList: MoveDefinition[] = [makeMove('強P', 'normal'), makeMove('SA1/SA2/SA3', 'superArt')];
+
+  it('resolvedSuperArtNameで選んだ技の登録済みデータを参照する', () => {
+    const sa = makeNode('sa', 'SA1/SA2/SA3', {
+      branchStats: makeBranchStats({ resolvedSuperArtName: 'SA2' }),
+    });
+    const starter = makeNode('starter', '強P', { children: [sa] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      ryu: {
+        '強P': makeStats([makeHit({ damage: 900 })]),
+        SA1: makeStats([makeHit({ damage: 2000 })]),
+        SA2: makeStats([makeHit({ damage: 3000 })]),
+        SA3: makeStats([makeHit({ damage: 4000 })]),
+      },
+    };
+
+    expect(calculateBranchDamage('ryu', moveStatsDatabase, moveList, starter, 'sa')).toBe(3900);
+  });
+
+  it('resolvedSuperArtNameで選んだ技が特殊性能あり(Lv.等)の場合、finishingSpecialVariantと合成したキーを参照する（束ねたままだと存在しないキーになるバグの回帰）', () => {
+    const sa = makeNode('sa', 'SA1/SA2/SA3', {
+      branchStats: makeBranchStats({ resolvedSuperArtName: 'SA2', finishingSpecialVariant: 'SA2|Lv. 1' }),
+    });
+    const starter = makeNode('starter', '強P', { children: [sa] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      ryu: {
+        '強P': makeStats([makeHit({ damage: 900 })]),
+        'SA2(SA2|Lv. 1)': makeStats([makeHit({ damage: 2800 })]),
+        // 束ねたままの誤ったキーが登録されていても、これを拾ってはいけない
+        'SA1/SA2/SA3(SA2|Lv. 1)': makeStats([makeHit({ damage: 9999 })]),
+      },
+    };
+
+    expect(calculateBranchDamage('ryu', moveStatsDatabase, moveList, starter, 'sa')).toBe(3700);
+  });
+
+  it('まだ選んでいない（resolvedSuperArtNameがnull）間は、束ねた文字列のまま＝技データ未登録扱いになる', () => {
+    const sa = makeNode('sa', 'SA1/SA2/SA3', { branchStats: makeBranchStats() });
+    const starter = makeNode('starter', '強P', { children: [sa] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      ryu: {
+        '強P': makeStats([makeHit({ damage: 900 })]),
+        SA1: makeStats([makeHit({ damage: 2000 })]),
+        SA2: makeStats([makeHit({ damage: 3000 })]),
+        SA3: makeStats([makeHit({ damage: 4000 })]),
+      },
+    };
+
+    // SAぶんの技データが見つからず「強P」の900のみ
+    expect(calculateBranchDamage('ryu', moveStatsDatabase, moveList, starter, 'sa')).toBe(900);
+  });
+
+  it('「/」を含まない通常のノードは、resolvedSuperArtNameが設定されていても無視される', () => {
+    const sa1 = makeNode('sa1', 'SA1', { branchStats: makeBranchStats({ resolvedSuperArtName: 'SA3' }) });
+    const starter = makeNode('starter', '強P', { children: [sa1] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      ryu: {
+        '強P': makeStats([makeHit({ damage: 900 })]),
+        SA1: makeStats([makeHit({ damage: 2000 })]),
+        SA3: makeStats([makeHit({ damage: 9999 })]),
+      },
+    };
+
+    expect(
+      calculateBranchDamage(
+        'ryu',
+        moveStatsDatabase,
+        [...moveList, makeMove('SA1', 'superArt')],
+        starter,
+        'sa1',
+      ),
     ).toBe(2900);
   });
 });

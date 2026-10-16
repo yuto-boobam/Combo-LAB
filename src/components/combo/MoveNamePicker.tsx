@@ -905,6 +905,20 @@ function SuperArtGroupBody({
     (state) => state.setMoveDefinitionFinishesComboOnSelect,
   );
 
+  // SAはどれを使っても経路が変わらない締め方になることが多いため、SA1〜3を1本ずつ分岐
+  // させず「SA1/SA2/SA3」のように「/」区切りで束ねて1つのノードとして置けるようにする
+  // （実際に使ったSAは末端ノードのBranchStatsEditor.tsxで選ぶ。2026-10-16ユーザー要望）。
+  // 「選択」ボタン自体を複数同時に押せるトグルにし、専用のチェックボックスは置かない
+  // （2026-10-16ユーザー指摘：別のチェックは不要、「選択」を複数押せれば十分）
+  const selectedNames = value.split('/');
+  const toggleMove = (moveName: string) => {
+    const next = selectedNames.includes(moveName)
+      ? selectedNames.filter((name) => name !== moveName)
+      : [...selectedNames, moveName];
+    // 表示順(moves配列の登録順)を保ってから「/」で結合する
+    onChange(moves.filter((move) => next.includes(move.name)).map((move) => move.name).join('/'));
+  };
+
   return (
     <div style={{ display: 'grid', gap: 10 }}>
       {moves.map((move) => {
@@ -922,7 +936,12 @@ function SuperArtGroupBody({
         return (
           <div key={move.id} style={{ display: 'grid', gap: 6 }}>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <MovePill label="選択" active={value === move.name} onClick={() => onChange(move.name)} />
+              <MovePill
+                label="選択"
+                active={selectedNames.includes(move.name)}
+                title="複数同時に選ぶと「SA1/SA2」のように1つのノードにまとめられます"
+                onClick={() => toggleMove(move.name)}
+              />
               <input
                 type="text"
                 className="input-field"
