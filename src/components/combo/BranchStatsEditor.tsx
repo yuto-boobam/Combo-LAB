@@ -417,6 +417,36 @@ export function BranchStatsEditor({
         className={highlightDamageFormula ? 'tutorial-guide-pulse' : undefined}
         style={{ display: 'grid', gap: 10, borderRadius: 10 }}
       >
+        {/* SA3は体力25%以下だとCA（クリティカルアーツ）という強化版になるが、入力自体は
+            SA3と同じなので、木の中では別のノードとして置かず、SA3ノードの枝単位の状態
+            （どちらで終えたか）として切り替える（2026-10-16ユーザー指摘：「SA3は最後に
+            選択するものであり、ノードとしてCAを追加するものではない」）。ダメージ等の
+            自動計算もこのフラグを見てCAの技データを参照する（comboGaugeCalc.tsの
+            applyCriticalArtLookup参照） */}
+        {ownMoveName === 'SA3' && (
+          <div style={{ display: 'grid', gap: 4, fontSize: 11, fontWeight: 800, color: 'var(--text-secondary)' }}>
+            SA3の性能
+            <div style={{ display: 'flex', gap: 4 }}>
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => update({ usesCA: false })}
+                style={caToggleButtonStyle(!stats.usesCA, readOnly)}
+              >
+                通常
+              </button>
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => update({ usesCA: true })}
+                style={caToggleButtonStyle(stats.usesCA, readOnly)}
+              >
+                CA（体力25%以下）
+              </button>
+            </div>
+          </div>
+        )}
+
         <NumberField
           // コンボ終了で区切られた区間がある時だけ「コンボ2（現在）」のように何本目かを
           // 添える。区間が無い（従来通りの1本のコンボ）時は今まで通り「ダメージ」のまま
@@ -1418,6 +1448,21 @@ function FinishingMoveOptionAccordion({
       </div>
     </AccordionSection>
   );
+}
+
+// OdLevelToggle.tsxのbuttonStyleと同じ見た目（通常/OD切り替えと同じ視覚言語に揃える）
+function caToggleButtonStyle(active: boolean, disabled: boolean): CSSProperties {
+  return {
+    padding: '4px 10px',
+    borderRadius: 8,
+    border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
+    background: active ? 'var(--accent)' : 'var(--bg-elevated)',
+    color: active ? '#fff' : 'var(--text-secondary)',
+    fontSize: 11,
+    fontWeight: 800,
+    cursor: disabled ? 'default' : 'pointer',
+    opacity: disabled && !active ? 0.4 : 1,
+  };
 }
 
 const styles: Record<string, CSSProperties> = {

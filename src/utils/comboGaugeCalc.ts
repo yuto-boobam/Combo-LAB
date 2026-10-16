@@ -374,16 +374,28 @@ function applyOdVariantLookup(node: MoveNode, name: string): string {
 }
 
 /**
+ * branchStats.usesCAが付いたSA3ノードの技データ参照キーを「CA」へ差し替える。
+ * CAは体力25%以下でのみ使えるSA3の強化版で、木の中に独立したノードとして置くのではなく
+ * 「このノードはSA3を最後に選んだ結果CAになった」という枝単位の状態として表す方針にした
+ * （2026-10-16ユーザー指摘）。対象はSA3そのもの（特殊性能等の合成名は対象外）のみ
+ */
+function applyCriticalArtLookup(node: MoveNode, name: string): string {
+  if (!node.branchStats?.usesCA) return name;
+  return name === 'SA3' ? 'CA' : name;
+}
+
+/**
  * 技データベースを引く際のキーを求める。末端ノード（targetNodeそのもの）が
  * `branchStats.finishingSpecialVariant`を持っていれば、ノード自体は特殊性能を選ばず
  * 技名だけ（例:「SA1」）で置かれているだけなので、実際に使った特殊性能を合成したキー
  * （例:「SA1(Lv. 1)」）を使う。それ以外は従来通りnode.moveNameそのまま。
- * さらに、usesODが付いていればapplyOdVariantLookupでOD版専用のキーへ差し替える
+ * さらに、usesCAが付いたSA3ノードはapplyCriticalArtLookupでCAのキーへ、usesODが付いた
+ * ノードはapplyOdVariantLookupでOD版専用のキーへ、それぞれ差し替える
  */
 export function lookupMoveName(node: MoveNode, isTargetNode: boolean): string {
   const variant = isTargetNode ? node.branchStats?.finishingSpecialVariant : null;
   const baseName = variant ? `${node.moveName}(${variant})` : node.moveName;
-  return applyOdVariantLookup(node, baseName);
+  return applyOdVariantLookup(node, applyCriticalArtLookup(node, baseName));
 }
 
 /**

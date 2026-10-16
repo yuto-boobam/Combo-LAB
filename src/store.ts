@@ -28,11 +28,7 @@ import type {
   SpecialMoveStrengthMode,
 } from './types';
 import { supabase } from './utils/supabaseClient';
-import {
-  createInitialCharacterRoster,
-  createDefaultSuperArtMoves,
-  createDefaultCriticalArtMove,
-} from './data/characterRoster';
+import { createInitialCharacterRoster, createDefaultSuperArtMoves } from './data/characterRoster';
 import { MOVE_STATS_SEED } from './data/moveStatsSeed';
 import { TUTORIAL_CHARACTER_ID, createTutorialCharacter } from './data/tutorialCharacter';
 import { canEditMoveStatsLocally } from './utils/localEditAccess';
@@ -43,7 +39,7 @@ import { findNodeInOkizemeTrees } from './utils/okizemeTreeSearch';
 import { collectChain, findMatchingChains } from './utils/chainMatch';
 import { RUSH_HIGHLIGHT_MOVE_NAMES } from './utils/nodeVisualStyle';
 import { markGuestTutorialSeen, clearGuestTutorialSeen } from './utils/guestTutorialSession';
-import { createDefaultFinishingMoveOption } from './utils/branchStatsDefaults';
+import { DEFAULT_BRANCH_STATS, createDefaultFinishingMoveOption } from './utils/branchStatsDefaults';
 
 /**
  * 保存済みキャラデータを現行スキーマに合わせて補完する（読み込み時の移行措置）。
@@ -52,18 +48,15 @@ import { createDefaultFinishingMoveOption } from './utils/branchStatsDefaults';
  */
 export function migrateLegacyCharacter(character: Character): Character {
   const hasSuperArtMove = character.moveList.some((move) => move.category === 'superArt');
-  // CAは既存キャラのSA1〜3が揃った後に追加された枠なので、SA自体は揃っていても
-  // CAだけ欠けているケースを別途補完する
-  const hasCriticalArtMove = character.moveList.some(
-    (move) => move.category === 'superArt' && move.name === 'CA',
-  );
 
   let moveList = character.moveList;
   if (!hasSuperArtMove) {
     moveList = [...moveList, ...createDefaultSuperArtMoves()];
-  } else if (!hasCriticalArtMove) {
-    moveList = [...moveList, createDefaultCriticalArtMove()];
   }
+  // CAは技を選ぶ一覧には出さず、SA3ノードのbranchStats.usesCAで表す方針に変更した
+  // （2026-10-16ユーザー指摘）。登録済みの「CA」枠が残っていれば取り除く
+  // （normalizeMoveNodeが同時に、木の中にあった旧CAノードをSA3+usesCAへ変換する）
+  moveList = moveList.filter((move) => !(move.category === 'superArt' && move.name === 'CA'));
 
   return {
     ...character,
@@ -190,13 +183,24 @@ function migrateComboBranchStats(stats: ComboBranchStats): ComboBranchStats {
 
 /** インポートしたJSONの1ノード分を、現行スキーマに合わせて正規化する（壊れたファイルでも落ちないようにする） */
 function normalizeMoveNode(node: Partial<MoveNode>): MoveNode {
+  // CAは「SA3を最後に選ぶ時の性能違い」であり、木の中に独立したノードとして置くものでは
+  // ないという方針に変更したため、旧データでCAがノードとして置かれていた場合は
+  // SA3ノード+branchStats.usesCA=trueへ読み込み時に変換する（2026-10-16ユーザー指摘）。
+  // 技データ(moveStatsDatabase)側の「CA」キーはcomboGaugeCalc.tsのlookupMoveNameが
+  // usesCAを見て引き直すため、そのまま残しておけば計算は変わらず動く
+  const isLegacyCANode = node.moveName === 'CA';
+
   return {
     id: typeof node.id === 'string' && node.id ? node.id : makeId(),
-    moveName: typeof node.moveName === 'string' ? node.moveName : '（技名未設定）',
+    moveName: isLegacyCANode ? 'SA3' : typeof node.moveName === 'string' ? node.moveName : '（技名未設定）',
     displayName: typeof node.displayName === 'string' ? node.displayName : undefined,
     attributes: Array.isArray(node.attributes) ? (node.attributes as NodeAttribute[]) : [],
     specialNote: typeof node.specialNote === 'string' ? node.specialNote : '',
-    branchStats: node.branchStats ? migrateComboBranchStats(node.branchStats) : null,
+    branchStats: isLegacyCANode
+      ? { ...(node.branchStats ? migrateComboBranchStats(node.branchStats) : DEFAULT_BRANCH_STATS), usesCA: true }
+      : node.branchStats
+        ? migrateComboBranchStats(node.branchStats)
+        : null,
     createdBy: typeof node.createdBy === 'string' ? node.createdBy : '',
     createdAt: typeof node.createdAt === 'string' ? node.createdAt : new Date().toISOString(),
     children: Array.isArray(node.children)
@@ -424,6 +428,8 @@ function normalizeImportedCharacter(imported: Partial<Character>, fallback: Char
       ? imported.moveList
           .map((move) => normalizeMoveDefinition(move as Partial<MoveDefinition>))
           .filter((move): move is MoveDefinition => move !== null)
+          // CAは技を選ぶ一覧には出さない方針（migrateLegacyCharacter参照）
+          .filter((move) => !(move.category === 'superArt' && move.name === 'CA'))
       : fallback.moveList,
     comboTrees: Array.isArray(imported.comboTrees)
       ? imported.comboTrees

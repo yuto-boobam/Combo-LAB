@@ -5,6 +5,7 @@ import { createInitialCharacterRoster } from './data/characterRoster';
 import { buildGroupView } from './lib/tree';
 import { findNodeInComboTrees } from './utils/comboTreeSearch';
 import { TUTORIAL_CHARACTER_ID, createTutorialCharacter } from './data/tutorialCharacter';
+import { DEFAULT_BRANCH_STATS } from './utils/branchStatsDefaults';
 
 function getCharacter(id: string): Character {
   const character = useAppStore.getState().characters.find((c) => c.id === id);
@@ -1732,6 +1733,81 @@ describe('置き攻め木（okizemeTrees）CRUD', () => {
       position: 'anywhere',
       frameRatings: [{ minFrame: 8, maxFrame: 8, rating: 5 }],
     });
+  });
+});
+
+describe('migrateLegacyCharacter: CA（クリティカルアーツ）はノードとして置かず、SA3+branchStats.usesCAで表す方針への移行（2026-10-16）', () => {
+  function makeLegacyNode(id: string, moveName: string, children: MoveNode[] = []): MoveNode {
+    return {
+      id,
+      moveName,
+      attributes: [],
+      specialNote: '',
+      branchStats: null,
+      createdBy: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      children,
+    };
+  }
+
+  it('木の中に置かれた旧「CA」ノードを、SA3ノード+branchStats.usesCA=trueへ変換する', () => {
+    const caNode = makeLegacyNode('ca', 'CA');
+    const root = makeLegacyNode('root', '強P', [caNode]);
+    const character = {
+      id: 'c1',
+      name: 'テスト',
+      moveList: [],
+      namedComboGroups: [],
+      comboTrees: [{ id: 't1', label: '強P始動', root }],
+      okizemeTrees: [],
+    } as unknown as Character;
+
+    const migrated = migrateLegacyCharacter(character);
+
+    const migratedCaNode = migrated.comboTrees[0].root.children[0];
+    expect(migratedCaNode.moveName).toBe('SA3');
+    expect(migratedCaNode.branchStats?.usesCA).toBe(true);
+  });
+
+  it('旧CAノードが既にbranchStatsを持っていた場合、他のフィールドは保ったままusesCAだけ追加する', () => {
+    const caNode: MoveNode = {
+      ...makeLegacyNode('ca', 'CA'),
+      branchStats: { ...DEFAULT_BRANCH_STATS, damage: 4500 },
+    };
+    const root = makeLegacyNode('root', '強P', [caNode]);
+    const character = {
+      id: 'c1',
+      name: 'テスト',
+      moveList: [],
+      namedComboGroups: [],
+      comboTrees: [{ id: 't1', label: '強P始動', root }],
+      okizemeTrees: [],
+    } as unknown as Character;
+
+    const migrated = migrateLegacyCharacter(character);
+
+    const migratedCaNode = migrated.comboTrees[0].root.children[0];
+    expect(migratedCaNode.branchStats?.damage).toBe(4500);
+    expect(migratedCaNode.branchStats?.usesCA).toBe(true);
+  });
+
+  it('moveListに登録済みの「CA」枠は取り除かれる（技を選ぶ一覧には出さない）', () => {
+    const character = {
+      id: 'c1',
+      name: 'テスト',
+      moveList: [
+        { id: 'sa1', name: 'SA1', category: 'superArt' },
+        { id: 'sa3', name: 'SA3', category: 'superArt' },
+        { id: 'ca', name: 'CA', category: 'superArt' },
+      ],
+      namedComboGroups: [],
+      comboTrees: [],
+      okizemeTrees: [],
+    } as unknown as Character;
+
+    const migrated = migrateLegacyCharacter(character);
+
+    expect(migrated.moveList.map((move) => move.name)).toEqual(['SA1', 'SA3']);
   });
 });
 

@@ -1505,6 +1505,57 @@ describe('usesODによる参照キーの切り替え（OD版は同じLv.の別�
   });
 });
 
+describe('branchStats.usesCAによる参照キーの切り替え（SA3は体力25%以下でCAになる）', () => {
+  const moveList: MoveDefinition[] = [makeMove('強P', 'normal'), makeMove('SA3', 'superArt')];
+
+  it('usesCAが付いたSA3ノードは、SA3ではなくCAの登録済みデータを参照する', () => {
+    const sa3 = makeNode('sa3', 'SA3', { branchStats: makeBranchStats({ usesCA: true }) });
+    const starter = makeNode('starter', '強P', { children: [sa3] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      ryu: {
+        '強P': makeStats([makeHit({ damage: 900 })]),
+        SA3: makeStats([makeHit({ damage: 4000 })]),
+        CA: makeStats([makeHit({ damage: 4500 })]),
+      },
+    };
+
+    expect(calculateBranchDamage('ryu', moveStatsDatabase, moveList, starter, 'sa3')).toBe(5400);
+  });
+
+  it('usesCAが付いていなければ、SA3のデータをそのまま使う', () => {
+    const sa3 = makeNode('sa3', 'SA3', { branchStats: makeBranchStats({ usesCA: false }) });
+    const starter = makeNode('starter', '強P', { children: [sa3] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      ryu: {
+        '強P': makeStats([makeHit({ damage: 900 })]),
+        SA3: makeStats([makeHit({ damage: 4000 })]),
+        CA: makeStats([makeHit({ damage: 9999 })]),
+      },
+    };
+
+    expect(calculateBranchDamage('ryu', moveStatsDatabase, moveList, starter, 'sa3')).toBe(4900);
+  });
+
+  it('SA3以外のノードにusesCAが付いていても無視される（対象はSA3のみ）', () => {
+    const sa1 = makeNode('sa1', 'SA1', { branchStats: makeBranchStats({ usesCA: true }) });
+    const starter = makeNode('starter', '強P', { children: [sa1] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      ryu: {
+        '強P': makeStats([makeHit({ damage: 900 })]),
+        SA1: makeStats([makeHit({ damage: 2000 })]),
+        CA: makeStats([makeHit({ damage: 9999 })]),
+      },
+    };
+
+    expect(
+      calculateBranchDamage('ryu', moveStatsDatabase, [...moveList, makeMove('SA1', 'superArt')], starter, 'sa1'),
+    ).toBe(2900);
+  });
+});
+
 describe('node.hitIndices（複数ヒット技のうち実際に何段目が当たったか）', () => {
   const moveList: MoveDefinition[] = [makeMove('強K', 'normal'), makeMove('SA1', 'superArt')];
 
