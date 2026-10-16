@@ -3,7 +3,7 @@
 // （表示するかどうかの判断は呼び出し側で行う。src/components/combo/SideDrawerPanel.tsx を参照）。
 
 import { useEffect, useMemo, useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type {
   BranchStartHitCondition,
   ComboBranchStats,
@@ -198,6 +198,10 @@ export function BranchStatsEditor({
   // trueは1ノードずつの内訳（読み取り専用のテキスト表示に切り替わる）
   const [isDGaugeBreakdownMode, setIsDGaugeBreakdownMode] = useState(false);
   const [isSaGaugeBreakdownMode, setIsSaGaugeBreakdownMode] = useState(false);
+  // 総合評価の内訳（ダメージ/Dゲージ/SAゲージ/運び/難易度の5項目）は、常に見せると
+  // 情報量が多すぎるため、総合評価だけ常時表示しデフォルトで畳んでおく（上の2つと
+  // 同じ「合計⇄内訳」の考え方。2026-10-16ユーザー要望：「表示するものを増やしすぎない」）
+  const [isRatingBreakdownMode, setIsRatingBreakdownMode] = useState(false);
   // 「この後に繋ぐこともある技」を新しく1件追加するための下書き。null＝追加中でない
   // （「+ 技を追加」を押すとnameが空文字の下書きを作る）。MoveNamePickerは「技を選ぶ→
   // 特殊性能を選ぶ」のように複数回onChangeが呼ばれることがあるため（例: Lv.違いのSA）、
@@ -614,7 +618,35 @@ export function BranchStatsEditor({
         onResetToAuto={() => update({ isSaGaugeGainAutoSynced: true })}
       />
 
-      {showRatingGrid && (
+      {/* 総合評価だけは他の評価より目立たせたいため、ボタンサイズを縮めず単独で1行に配置する
+          （ユーザー指定：「総合評価のサイズは変えずに他の評価の数字を小さくしていく」方針）。
+          内訳（ダメージ/Dゲージ/SAゲージ/運び/難易度の5項目）は、Dゲージ・SAゲージ欄の
+          「合計⇄内訳」と同じ考え方でデフォルト非表示にし、総合評価だけを常時見せる
+          （2026-10-16ユーザー要望：一度に見せる項目を増やしすぎない） */}
+      {showOverallRating && (
+        <RatingField
+          label="総合評価"
+          value={stats.overallRating}
+          onChange={(next) => update({ overallRating: next, isOverallRatingAutoSynced: false })}
+          disabled={readOnly}
+          isAutoSynced={stats.isOverallRatingAutoSynced}
+          onResetToAuto={() => update({ isOverallRatingAutoSynced: true })}
+          headerExtra={
+            showRatingGrid && (
+              <button
+                type="button"
+                className="btn-ghost"
+                style={styles.autoCalcButton}
+                onClick={() => setIsRatingBreakdownMode((open) => !open)}
+              >
+                {isRatingBreakdownMode ? '閉じる' : '内訳を見る'}
+              </button>
+            )
+          }
+        />
+      )}
+
+      {showRatingGrid && isRatingBreakdownMode && (
         <div style={styles.ratingGrid}>
           <RatingField
             label="ダメージ評価"
@@ -718,19 +750,6 @@ export function BranchStatsEditor({
             </div>
           )}
         </div>
-      )}
-
-      {/* 総合評価だけは他の評価より目立たせたいため、ボタンサイズを縮めず単独で1行に配置する
-          （ユーザー指定：「総合評価のサイズは変えずに他の評価の数字を小さくしていく」方針） */}
-      {showOverallRating && (
-        <RatingField
-          label="総合評価"
-          value={stats.overallRating}
-          onChange={(next) => update({ overallRating: next, isOverallRatingAutoSynced: false })}
-          disabled={readOnly}
-          isAutoSynced={stats.isOverallRatingAutoSynced}
-          onResetToAuto={() => update({ isOverallRatingAutoSynced: true })}
-        />
       )}
 
       {showOkizemeUnavailable && (
@@ -1197,6 +1216,9 @@ function RatingField({
   // 他の6項目はそもそも自動計算を持たないため常にundefinedのまま渡される）
   isAutoSynced,
   onResetToAuto,
+  // ラベル行の右端に任意の要素を追加する（総合評価の「内訳を見る」トグルなど、
+  // この技だけに必要な専用ボタン用。他の評価では未指定でよい）
+  headerExtra,
 }: {
   label: string;
   value: Rating5 | null;
@@ -1205,6 +1227,7 @@ function RatingField({
   compact?: boolean;
   isAutoSynced?: boolean;
   onResetToAuto?: () => void;
+  headerExtra?: ReactNode;
 }) {
   return (
     <label style={styles.fieldLabel}>
@@ -1215,6 +1238,7 @@ function RatingField({
             自動計算に戻す
           </button>
         )}
+        {headerExtra}
       </div>
       <div style={{ display: 'flex', gap: 4 }}>
         {([1, 2, 3, 4, 5] as Rating5[]).map((n) => (
@@ -1261,6 +1285,7 @@ function FinishingMoveOptionAccordion({
   onRemove: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [isRatingBreakdownMode, setIsRatingBreakdownMode] = useState(false);
 
   const autoOverallRating = calculateWeightedOverallRating(option);
   useEffect(() => {
@@ -1319,51 +1344,6 @@ function FinishingMoveOptionAccordion({
           置き攻め不可
         </label>
 
-        <div style={styles.ratingGrid}>
-          <RatingField
-            label="ダメージ評価"
-            value={option.damageRating ?? null}
-            onChange={(next) => onChange({ damageRating: next })}
-            disabled={readOnly}
-            compact
-          />
-          <RatingField
-            label="Dゲージ評価"
-            value={option.dGaugeRating ?? null}
-            onChange={(next) => onChange({ dGaugeRating: next })}
-            disabled={readOnly}
-            compact
-          />
-          <RatingField
-            label="SAゲージ評価"
-            value={option.saGaugeRating ?? null}
-            onChange={(next) => onChange({ saGaugeRating: next })}
-            disabled={readOnly}
-            compact
-          />
-          <RatingField
-            label="運び評価"
-            value={option.carryRating ?? null}
-            onChange={(next) => onChange({ carryRating: next })}
-            disabled={readOnly}
-            compact
-          />
-          <RatingField
-            label="起き攻め内容"
-            value={option.okizemeRating ?? null}
-            onChange={(next) => onChange({ okizemeRating: next })}
-            disabled={readOnly}
-            compact
-          />
-          <RatingField
-            label="難易度"
-            value={option.difficultyRating ?? null}
-            onChange={(next) => onChange({ difficultyRating: next })}
-            disabled={readOnly}
-            compact
-          />
-        </div>
-
         <RatingField
           label="総合評価"
           value={option.overallRating ?? null}
@@ -1371,7 +1351,64 @@ function FinishingMoveOptionAccordion({
           disabled={readOnly}
           isAutoSynced={option.isOverallRatingAutoSynced ?? true}
           onResetToAuto={() => onChange({ isOverallRatingAutoSynced: true })}
+          headerExtra={
+            <button
+              type="button"
+              className="btn-ghost"
+              style={styles.autoCalcButton}
+              onClick={() => setIsRatingBreakdownMode((open) => !open)}
+            >
+              {isRatingBreakdownMode ? '閉じる' : '内訳を見る'}
+            </button>
+          }
         />
+
+        {isRatingBreakdownMode && (
+          <div style={styles.ratingGrid}>
+            <RatingField
+              label="ダメージ評価"
+              value={option.damageRating ?? null}
+              onChange={(next) => onChange({ damageRating: next })}
+              disabled={readOnly}
+              compact
+            />
+            <RatingField
+              label="Dゲージ評価"
+              value={option.dGaugeRating ?? null}
+              onChange={(next) => onChange({ dGaugeRating: next })}
+              disabled={readOnly}
+              compact
+            />
+            <RatingField
+              label="SAゲージ評価"
+              value={option.saGaugeRating ?? null}
+              onChange={(next) => onChange({ saGaugeRating: next })}
+              disabled={readOnly}
+              compact
+            />
+            <RatingField
+              label="運び評価"
+              value={option.carryRating ?? null}
+              onChange={(next) => onChange({ carryRating: next })}
+              disabled={readOnly}
+              compact
+            />
+            <RatingField
+              label="起き攻め内容"
+              value={option.okizemeRating ?? null}
+              onChange={(next) => onChange({ okizemeRating: next })}
+              disabled={readOnly}
+              compact
+            />
+            <RatingField
+              label="難易度"
+              value={option.difficultyRating ?? null}
+              onChange={(next) => onChange({ difficultyRating: next })}
+              disabled={readOnly}
+              compact
+            />
+          </div>
+        )}
 
         {!readOnly && (
           <button type="button" className="btn-ghost" style={styles.autoCalcButton} onClick={onRemove}>
