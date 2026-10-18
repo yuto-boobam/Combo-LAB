@@ -5661,7 +5661,7 @@
       "cancelableSuperArtNames": [],
       "sharesModifierAcrossHits": false
     },
-    "仁義の一刀": {
+    "6強P": {
       "isMultiHit": false,
       "hits": [
         {
@@ -5679,7 +5679,7 @@
       "cancelableSuperArtNames": [],
       "sharesModifierAcrossHits": false
     },
-    "頑強な跳舞": {
+    "6強K": {
       "isMultiHit": false,
       "hits": [
         {
@@ -5697,7 +5697,7 @@
       "cancelableSuperArtNames": [],
       "sharesModifierAcrossHits": false
     },
-    "規律の躍動": {
+    "中K→強K": {
       "isMultiHit": false,
       "hits": [
         {
@@ -5717,7 +5717,7 @@
       ],
       "sharesModifierAcrossHits": false
     },
-    "不敵の調べ": {
+    "強P→強K": {
       "isMultiHit": false,
       "hits": [
         {
@@ -5737,7 +5737,7 @@
       ],
       "sharesModifierAcrossHits": false
     },
-    "鎮圧": {
+    "強P→強P→強P": {
       "isMultiHit": false,
       "hits": [
         {
@@ -5755,7 +5755,7 @@
       "cancelableSuperArtNames": [],
       "sharesModifierAcrossHits": false
     },
-    "追跡": {
+    "強P→強P→強K": {
       "isMultiHit": false,
       "hits": [
         {
@@ -5773,7 +5773,7 @@
       "cancelableSuperArtNames": [],
       "sharesModifierAcrossHits": false
     },
-    "無情の拳": {
+    "強K→強P": {
       "isMultiHit": false,
       "hits": [
         {
@@ -5793,7 +5793,7 @@
       ],
       "sharesModifierAcrossHits": false
     },
-    "無情の拳（ホールド）": {
+    "強K→強P｜（ホールド）": {
       "isMultiHit": false,
       "hits": [
         {
