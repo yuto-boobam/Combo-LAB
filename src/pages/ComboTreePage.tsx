@@ -824,7 +824,7 @@ export function ComboTreePage() {
         onLogoClick={goToCharacterSelect}
         title={
           treeViewMode === 'combo'
-            ? `${character.name} のコンボ — ${trees.length}本`
+            ? `${character.name} のコンボ`
             : treeViewMode === 'group'
               ? `${character.name} のグループ — ${groupOccurrences.length}箇所`
               : `${character.name} のコンボ評価一覧`
