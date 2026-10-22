@@ -458,16 +458,18 @@ export function ComboTreePage() {
     [selectedCharacterId, copyGroupToClipboard],
   );
 
-  // グループ画面から「このグループを編集して一括反映」を押した時の入り口。コンボタブへ
-  // 切り替えて該当ノードまでスクロールしつつ、他の出現箇所の検索・編集前スナップショットの
-  // 取得までまとめて済ませる（startGroupSync参照。2026-08-28ユーザー要望：
-  // グループ画面→自由に技を付け足す→他の一致箇所に反映、という流れを1クリックで開始する）
+  // グループ画面から「このグループを編集して一括反映」を押した時の入り口。他の出現箇所の
+  // 検索・編集前スナップショットの取得をまとめて済ませ、サイドドロワーを開く（startGroupSync
+  // 参照。2026-08-28ユーザー要望：グループ画面→自由に技を付け足す→他の一致箇所に反映、
+  // という流れを1クリックで開始する）。サイドドロワー自体はtreeViewModeに関わらず同じ
+  // selectedNodeIdを見て描画されるため、コンボタブへ切り替えなくてもグループ画面に
+  // 留まったまま編集〜一括反映まで完結できる（2026-10-21ユーザー要望：グループ内でも
+  // サイドドロワーから編集できるようにしたい）
   const startGroupSyncFromGroupView = useCallback(
     (nodeId: string) => {
       if (!selectedCharacterId) return;
-      setTreeViewMode('combo');
       startGroupSync(selectedCharacterId, nodeId);
-      setPendingJumpNodeId(nodeId);
+      setIsDrawerOpen(true);
     },
     [selectedCharacterId, startGroupSync],
   );
@@ -2281,7 +2283,7 @@ function GroupOccurrenceHeader({
           type="button"
           className="btn-icon"
           onClick={onSync}
-          title="このグループを編集して他の出現箇所へ一括反映（コンボ表示モードへ切り替わります）"
+          title="このグループを編集して他の出現箇所へ一括反映（サイドドロワーが開きます）"
           style={{ width: 20, height: 20, fontSize: 11 }}
         >
           🔁
