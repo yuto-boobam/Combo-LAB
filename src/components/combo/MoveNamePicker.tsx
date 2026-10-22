@@ -22,6 +22,7 @@ import type { MoveDefinition, MoveStrength } from '../../types';
 import { NORMAL_MOVE_NAMES, SYSTEM_MOVE_NAMES } from '../../data/commonMoves';
 import { canConfigureMoveDefinitionsLocally } from '../../utils/localEditAccess';
 import AccordionSection from '../AccordionSection';
+import { PencilIcon } from '../icons/PencilIcon';
 
 type SectionKey = 'normal' | 'special' | 'superArt' | 'system';
 
@@ -242,7 +243,7 @@ function CharacterMoveGroupBody({
                     style={styles.removeButton}
                     onClick={() => setEditingMoveId(move.id)}
                   >
-                    ✏️
+                    <PencilIcon size={9} />
                   </button>
                 )}
                 <button
@@ -1113,6 +1114,9 @@ const styles: Record<string, CSSProperties> = {
     right: -6,
     width: 16,
     height: 16,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: '50%',
     border: '1px solid var(--border)',
     background: 'var(--bg-surface)',

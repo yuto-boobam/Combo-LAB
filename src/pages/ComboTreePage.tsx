@@ -12,6 +12,7 @@ import Header from '../components/Header';
 import { MoveNodeCircle } from '../components/MoveNodeCircle';
 import { GroupPillNode } from '../components/GroupPillNode';
 import { NodeDragGhost } from '../components/NodeDragGhost';
+import { PencilIcon } from '../components/icons/PencilIcon';
 import { SideDrawerPanel } from '../components/combo/SideDrawerPanel';
 import { ComboRankingList } from '../components/combo/ComboRankingList';
 import { OkizemeTreeView } from '../components/okizeme/OkizemeTreeView';
@@ -1617,9 +1618,9 @@ function TreeBlockHeader({
             className="btn-icon"
             onClick={startEditingLabel}
             title="ラベルを変更"
-            style={{ width: 18, height: 18, fontSize: 10 }}
+            style={{ width: 22, height: 22 }}
           >
-            ✏️
+            <PencilIcon size={13} />
           </button>
         )}
 
@@ -1629,7 +1630,7 @@ function TreeBlockHeader({
             className="btn-icon"
             onClick={() => (isEditingStarters ? setIsEditingStarters(false) : startEditingStarters())}
             title="対象の始動技一覧を編集"
-            style={{ width: 18, height: 18, fontSize: 10 }}
+            style={{ width: 22, height: 22, fontSize: 13 }}
           >
             🔀
           </button>
@@ -1648,9 +1649,9 @@ function TreeBlockHeader({
             className="btn-icon"
             onClick={onDelete}
             title="この木を削除"
-            style={{ width: 18, height: 18 }}
+            style={{ width: 22, height: 22 }}
           >
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
             </svg>
@@ -1751,9 +1752,9 @@ function ReorderButton({
       onClick={onClick}
       disabled={!onClick}
       title={title}
-      style={{ width: 18, height: 18, opacity: onClick ? 1 : 0.3 }}
+      style={{ width: 22, height: 22, opacity: onClick ? 1 : 0.3 }}
     >
-      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
         {direction === 'up' ? <polyline points="18,15 12,9 6,15" /> : <polyline points="6,9 12,15 18,9" />}
       </svg>
     </button>
@@ -2231,9 +2232,9 @@ function GroupOccurrenceHeader({
           className="btn-icon"
           onClick={startEditing}
           title="グループ名を変更"
-          style={{ width: 20, height: 20, fontSize: 11 }}
+          style={{ width: 20, height: 20 }}
         >
-          ✏️
+          <PencilIcon size={11} />
         </button>
       )}
 
