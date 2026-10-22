@@ -712,7 +712,9 @@ function resolveStarterMoveCancelInfo(
   if (!stats?.isMultiHit || stats.hits.length <= 1) return null;
 
   const cancelableHitIndices = stats.hits
-    .map((hit, index) => (hit.cancelType && hit.cancelType !== '不可' ? index + 1 : null))
+    .map((hit, index) =>
+      (hit.cancelType && hit.cancelType !== '不可') || hit.cancelableSuperArts.length > 0 ? index + 1 : null,
+    )
     .filter((value): value is number => value !== null);
 
   return cancelableHitIndices.length > 0 ? { cancelableHitIndices } : null;

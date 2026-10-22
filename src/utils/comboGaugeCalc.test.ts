@@ -83,6 +83,7 @@ function makeHit(overrides: Partial<MoveHitStats> = {}): MoveHitStats {
     minDamageGuaranteePercent: null,
     dGaugeGainDuringRush: null,
     cancelType: null,
+    cancelableSuperArts: [],
     ...overrides,
   };
 }

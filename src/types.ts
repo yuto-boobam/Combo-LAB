@@ -436,21 +436,21 @@ export type MoveNode = {
 // ── 技ごとの基礎数値 ──────────────────────────────────────────────────────
 
 /**
- * 技（の1段）がどこまでキャンセルできるかの分類。MoveStatsPage.tsxで段ごとに
- * ボタンで選ぶ（2026-08-25ユーザー指定の6種）。
- * - 全般: 必殺技・ラッシュ・SAなど何でもキャンセルできる
- * - SAすべて: SAならどれでもキャンセルできる
- * - SA2以上: SA2・SA3（・CA）へキャンセルできる
- * - SA3のみ: SA3（・CA）へのみキャンセルできる
- * - 一部の必殺: 一部の必殺技へのみキャンセルできる（SAは不可）
+ * 技（の1段）が必殺技側へどこまでキャンセルできるかの分類（SA以外）。
+ * SAへのキャンセル可否は別枠のMoveHitStats.cancelableSuperArtsで個別に持つ
+ * （2026-10-20ユーザー指定で復活。下のcancelableSuperArts参照）。
+ * - 全般: 必殺技・ラッシュなど何でもキャンセルできる
+ * - 一部の必殺: 一部の必殺技へのみキャンセルできる
  * - 不可: キャンセルできない
  */
-export type CancelType = '全般' | 'SAすべて' | 'SA2以上' | 'SA3のみ' | '一部の必殺' | '不可';
+export type CancelType = '全般' | '一部の必殺' | '不可';
 
-export const CANCEL_TYPES: CancelType[] = ['全般', 'SAすべて', 'SA2以上', 'SA3のみ', '一部の必殺', '不可'];
+export const CANCEL_TYPES: CancelType[] = ['全般', '一部の必殺', '不可'];
 
-/** 1つでもこの段がこのキャンセル種類なら、技全体がSA3(・CA)へキャンセル可能とみなす */
-export const SA3_CANCELABLE_TYPES: CancelType[] = ['全般', 'SAすべて', 'SA2以上', 'SA3のみ'];
+/** SAのレベル。SA1/SA2/SA3はそのままそのキャラのSA技名（moveList）と一致する文字列 */
+export type SuperArtLevel = 'SA1' | 'SA2' | 'SA3';
+
+export const SUPER_ART_LEVELS: SuperArtLevel[] = ['SA1', 'SA2', 'SA3'];
 
 /** 技1ヒットぶんの基礎数値 */
 export type MoveHitStats = {
@@ -468,18 +468,20 @@ export type MoveHitStats = {
   dGaugeGainDuringRush: number | null;
 
   /**
-   * この段（複数ヒット技なら段ごと、単発技ならhits[0]）の時点でどんなキャンセルができるか。
-   * 2段技で両方の段からキャンセルできる、といったケースがあるため、hits配列の各段が
-   * 独立に持てるようにしている（MoveStatsPage.tsxで段ごとに編集する）。
-   * null = 未設定（不可と同じ扱い）。
-   *
-   * 「全般」「SAすべて」「SA2以上」「SA3のみ」のいずれかが選ばれている段が1つでもあれば、
-   * この技はSA3(・CA)へキャンセル可能とみなし、MoveStats.cancelableSuperArtNamesへ
-   * 自動的に反映する（末端ノードの「SAで締める」機能はSA3のみを対象とする運用のため、
-   * 個別にSA名を選ばせるUIは廃止し、この段階的なキャンセル種類から自動導出する。
-   * 2026-08-26ユーザー指定）
+   * この段（複数ヒット技なら段ごと、単発技ならhits[0]）の時点で必殺技側へどんな
+   * キャンセルができるか（SAを除く）。2段技で両方の段からキャンセルできる、といった
+   * ケースがあるため、hits配列の各段が独立に持てるようにしている
+   * （MoveStatsPage.tsxで段ごとに編集する）。null = 未設定（不可と同じ扱い）。
    */
   cancelType: CancelType | null;
+  /**
+   * この段からキャンセルできるSAのレベル一覧（例:["SA2","SA3"]）。段ごとにSA1/SA2/SA3を
+   * 個別にON/OFFできる（2026-10-20ユーザー指定）。SA3のみを対象に自動導出する運用を
+   * 一度廃止していたが、SA3以外で締めるコンボも多いことと、SAを複数同時選択して1ノードへ
+   * 束ねられるようになったことから、個別登録に戻した。MoveStats.cancelableSuperArtNamesは
+   * 全段のこの値の和集合として自動導出される（cancelType.ts参照）
+   */
+  cancelableSuperArts: SuperArtLevel[];
 };
 
 /**

@@ -3,10 +3,11 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { User } from '@supabase/supabase-js';
-import { CANCEL_TYPES, OKIZEME_POSITIONS } from './types';
+import { CANCEL_TYPES, OKIZEME_POSITIONS, SUPER_ART_LEVELS } from './types';
 import type {
   CancelType,
   Character,
+  SuperArtLevel,
   ComboBranchStats,
   ComboTree,
   FinishingMoveOption,
@@ -385,6 +386,9 @@ function normalizeMoveHitStats(value: unknown): MoveHitStats {
     minDamageGuaranteePercent: toNullableNumber(s.minDamageGuaranteePercent),
     dGaugeGainDuringRush: toNullableNumber(s.dGaugeGainDuringRush),
     cancelType: CANCEL_TYPES.includes(s.cancelType as CancelType) ? (s.cancelType as CancelType) : null,
+    cancelableSuperArts: Array.isArray(s.cancelableSuperArts)
+      ? s.cancelableSuperArts.filter((level): level is SuperArtLevel => SUPER_ART_LEVELS.includes(level as SuperArtLevel))
+      : [],
   };
 }
 
