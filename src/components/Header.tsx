@@ -734,7 +734,7 @@ const styles: Record<string, CSSProperties> = {
   breadcrumbLabel: {
     flex: '0 0 auto',
     color: 'var(--text-muted)',
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: 800,
   },
   breadcrumbContent: {
@@ -751,7 +751,7 @@ const styles: Record<string, CSSProperties> = {
     alignItems: 'center',
     gap: 6,
     color: 'var(--text-secondary)',
-    fontSize: 12,
+    fontSize: 15,
   },
   breadcrumbItem: {
     display: 'inline-flex',
@@ -767,7 +767,7 @@ const styles: Record<string, CSSProperties> = {
     color: 'var(--text-secondary)',
     padding: 0,
     cursor: 'pointer',
-    fontSize: 12,
+    fontSize: 15,
   },
   breadcrumbCurrent: {
     color: 'var(--text-primary)',
