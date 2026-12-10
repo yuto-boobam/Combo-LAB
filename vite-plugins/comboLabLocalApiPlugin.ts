@@ -9,16 +9,22 @@ import type { Connect, Plugin, ViteDevServer } from 'vite';
 // 場合があり不安定なため、開発サーバー自身がファイルシステムに直接書き込む方式にしている。
 // 本番ビルドには含まれない（apply: 'serve'）。
 //
-// /move-stats     : 技データ（moveStatsDatabase）をsrc/data/moveStatsSources/へ保存
-// /combo-showcase : キャラ1人分のコンボデータをsrc/data/comboShowcaseSources/へ保存
-//                   （ゲストモードの閲覧用ショーケースデータの更新）
+// /move-stats       : 技データ（moveStatsDatabase）をsrc/data/moveStatsSources/へ保存
+// /move-definitions : 技の登録情報（MoveDefinition、全キャラぶん）を
+//                     src/data/moveDefinitionsSources/へ保存
+// /combo-showcase   : キャラ1人分のコンボデータをsrc/data/comboShowcaseSources/へ保存
+//                     （ゲストモードの閲覧用ショーケースデータの更新）
 
 const MOUNT_PATH = '/__combo-lab-api';
 const MOVE_STATS_TARGET_RELATIVE_PATH = 'src/data/moveStatsSources/combo-lab-move-stats.json';
+const MOVE_DEFINITIONS_TARGET_RELATIVE_PATH =
+  'src/data/moveDefinitionsSources/combo-lab-move-definitions.json';
 const COMBO_SHOWCASE_TARGET_RELATIVE_DIR = 'src/data/comboShowcaseSources';
 const MAX_BODY_BYTES = 4 * 1024 * 1024; // 4MB（テキストのみのデータなので十分）
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const SAFE_CHARACTER_ID_PATTERN = /^[a-z0-9-]+$/;
+
+const VALID_MOVE_CATEGORIES = new Set(['normal', 'air', 'unique', 'special', 'superArt', 'system']);
 
 const HIT_STATS_NUMBER_KEYS = [
   'damage',
@@ -40,6 +46,11 @@ export function comboLabLocalApiPlugin(): Plugin {
 
         if (path === '/move-stats') {
           void handleSaveMoveStats(req, res, server.config.root);
+          return;
+        }
+
+        if (path === '/move-definitions') {
+          void handleSaveMoveDefinitions(req, res, server.config.root);
           return;
         }
 
@@ -69,6 +80,24 @@ async function handleSaveMoveStats(
   }
 
   const targetPath = join(rootDir, MOVE_STATS_TARGET_RELATIVE_PATH);
+  await writeJsonAtomic(res, targetPath, body.parsed);
+}
+
+async function handleSaveMoveDefinitions(
+  req: Connect.IncomingMessage,
+  res: import('node:http').ServerResponse,
+  rootDir: string,
+): Promise<void> {
+  const body = await readValidatedBody(req, res, MAX_BODY_BYTES);
+  if (body === null) return;
+
+  const validationError = validateMoveDefinitionsPayload(body.parsed);
+  if (validationError) {
+    respond(res, 400, validationError);
+    return;
+  }
+
+  const targetPath = join(rootDir, MOVE_DEFINITIONS_TARGET_RELATIVE_PATH);
   await writeJsonAtomic(res, targetPath, body.parsed);
 }
 
@@ -216,6 +245,47 @@ function validateHitStats(moveName: string, hit: unknown): string | null {
     if (value !== null && typeof value !== 'number') {
       return `${moveName}の${key}が不正です（数値かnullを指定してください）。`;
     }
+  }
+
+  return null;
+}
+
+function validateMoveDefinitionsPayload(payload: unknown): string | null {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+    return '技登録情報はキャラID→配列のオブジェクトである必要があります。';
+  }
+
+  for (const [characterId, moves] of Object.entries(payload as Record<string, unknown>)) {
+    if (!Array.isArray(moves)) {
+      return `${characterId}の技登録情報は配列である必要があります。`;
+    }
+
+    for (const move of moves) {
+      const error = validateMoveDefinition(characterId, move);
+      if (error) return error;
+    }
+  }
+
+  return null;
+}
+
+function validateMoveDefinition(characterId: string, move: unknown): string | null {
+  if (typeof move !== 'object' || move === null) {
+    return `${characterId}の技登録情報はオブジェクトである必要があります。`;
+  }
+
+  const record = move as Record<string, unknown>;
+
+  if (typeof record.id !== 'string' || !record.id) {
+    return `${characterId}の技登録情報にidが不正なものがあります。`;
+  }
+
+  if (typeof record.name !== 'string' || !record.name) {
+    return `${characterId}の技登録情報にnameが不正なものがあります。`;
+  }
+
+  if (!VALID_MOVE_CATEGORIES.has(record.category as string)) {
+    return `${characterId}の「${record.name}」のcategoryが不正です。`;
   }
 
   return null;

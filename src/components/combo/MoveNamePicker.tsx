@@ -22,6 +22,8 @@ import type { MoveDefinition, MoveStrength } from '../../types';
 import { NORMAL_MOVE_NAMES, SYSTEM_MOVE_NAMES } from '../../data/commonMoves';
 import { canConfigureMoveDefinitionsLocally } from '../../utils/localEditAccess';
 import AccordionSection from '../AccordionSection';
+import { PencilIcon } from '../icons/PencilIcon';
+import { CommandEditor } from './CommandEditor';
 
 type SectionKey = 'normal' | 'special' | 'superArt' | 'system';
 
@@ -101,8 +103,77 @@ export function MoveNamePicker({
   const specialMoves = moveList.filter((move) => move.category === 'special');
   const superArtMoves = moveList.filter((move) => move.category === 'superArt');
 
+  // 「複数選択で束ねる」モード。SAの「SA1/SA2/SA3」束ね登録（SuperArtGroupBody参照）と
+  // 同じ「/」区切りの仕組みを、カテゴリを問わずどの技にも使えるようにする（分岐させる
+  // ほどではないが選択の猶予がある行動を1つのノードにまとめたい、という要望）。ONの間は
+  // 選んでもすぐには確定せず下の一覧に積み、「束ねて確定」を押した時に初めて「/」区切りの
+  // 1つの技名としてonChangeへ渡す（2026-11-05ユーザー要望）
+  const [isBundleMode, setIsBundleMode] = useState(false);
+  const [bundleDraft, setBundleDraft] = useState<string[]>([]);
+  const effectiveOnChange = isBundleMode
+    ? (name: string) => {
+        setBundleDraft((prev) => (prev.includes(name) ? prev : [...prev, name]));
+      }
+    : onChange;
+
   return (
     <div style={{ display: 'grid', gap: 8 }}>
+      <div style={{ display: 'grid', gap: 6 }}>
+        <label style={styles.checkboxLabel}>
+          <input
+            type="checkbox"
+            checked={isBundleMode}
+            onChange={(event) => {
+              setIsBundleMode(event.target.checked);
+              setBundleDraft([]);
+            }}
+          />
+          複数の選択を一つの表記に束ねる
+        </label>
+        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+          ※性能が同じ、またはどちらも置き攻め不可の場合のみ推奨
+        </div>
+
+        {isBundleMode && (
+          <div style={{ display: 'grid', gap: 6, padding: 8, borderRadius: 8, border: '1px dashed var(--border)' }}>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              下の一覧から続けて選べます。選んだ行動:
+            </div>
+            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+              {bundleDraft.length === 0 ? (
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>まだ選ばれていません</span>
+              ) : (
+                bundleDraft.map((name, index) => (
+                  <div key={`${name}-${index}`} style={styles.managedPillWrapper}>
+                    <MovePill label={name} active onClick={() => {}} />
+                    <button
+                      type="button"
+                      title="この行動を外す"
+                      style={styles.removeButton}
+                      onClick={() => setBundleDraft((prev) => prev.filter((_, i) => i !== index))}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={bundleDraft.length < 2}
+              onClick={() => {
+                onChange(bundleDraft.join('/'));
+                setBundleDraft([]);
+                setIsBundleMode(false);
+              }}
+            >
+              この{bundleDraft.length}件を束ねて確定
+            </button>
+          </div>
+        )}
+      </div>
+
       <AccordionSection
         title="通常技"
         icon="👊"
@@ -112,7 +183,7 @@ export function MoveNamePicker({
       >
         <div style={styles.buttonRow}>
           {NORMAL_MOVE_NAMES.map((name) => (
-            <MovePill key={name} label={name} active={value === name} onClick={() => onChange(name)} />
+            <MovePill key={name} label={name} active={value === name} onClick={() => effectiveOnChange(name)} />
           ))}
         </div>
 
@@ -123,7 +194,7 @@ export function MoveNamePicker({
             characterId={characterId}
             moves={uniqueMoves}
             value={value}
-            onChange={onChange}
+            onChange={effectiveOnChange}
           />
         </div>
       </AccordionSection>
@@ -139,7 +210,7 @@ export function MoveNamePicker({
           characterId={characterId}
           moves={specialMoves}
           value={value}
-          onChange={onChange}
+          onChange={effectiveOnChange}
           precedingMoveName={precedingMoveName}
           activeFinishingSpecialVariant={activeFinishingSpecialVariant}
         />
@@ -152,7 +223,12 @@ export function MoveNamePicker({
         isOpen={openSections.superArt}
         onToggle={() => toggleSection('superArt')}
       >
-        <SuperArtGroupBody characterId={characterId} moves={superArtMoves} value={value} onChange={onChange} />
+        <SuperArtGroupBody
+          characterId={characterId}
+          moves={superArtMoves}
+          value={value}
+          onChange={effectiveOnChange}
+        />
       </AccordionSection>
 
       <AccordionSection
@@ -164,7 +240,7 @@ export function MoveNamePicker({
       >
         <div style={styles.buttonRow}>
           {SYSTEM_MOVE_NAMES.map((name) => (
-            <MovePill key={name} label={name} active={value === name} onClick={() => onChange(name)} />
+            <MovePill key={name} label={name} active={value === name} onClick={() => effectiveOnChange(name)} />
           ))}
           <MovePill
             label="歩き"
@@ -173,7 +249,7 @@ export function MoveNamePicker({
             onClick={() => setIsWalkOpen((open) => !open)}
           />
         </div>
-        {isWalkOpen && <WalkPicker value={value} onChange={onChange} />}
+        {isWalkOpen && <WalkPicker value={value} onChange={effectiveOnChange} />}
       </AccordionSection>
     </div>
   );
@@ -194,7 +270,11 @@ function CharacterMoveGroupBody({
 }) {
   const addMoveDefinition = useAppStore((state) => state.addMoveDefinition);
   const deleteMoveDefinition = useAppStore((state) => state.deleteMoveDefinition);
+  const renameMoveDefinition = useAppStore((state) => state.renameMoveDefinition);
   const [draftName, setDraftName] = useState('');
+  // 技名を間違えて登録した場合に削除→再登録せずに直せるようにする編集欄。公開中のWebでは
+  // 隠す（canConfigureMoveDefinitionsLocally参照。普段コンボを組むだけの利用者には不要なため）
+  const [editingMoveId, setEditingMoveId] = useState<string | null>(null);
 
   const handleAdd = () => {
     const trimmed = draftName.trim();
@@ -209,26 +289,52 @@ function CharacterMoveGroupBody({
     <div style={{ display: 'grid', gap: 8 }}>
       {moves.length > 0 && (
         <div style={styles.buttonRow}>
-          {moves.map((move) => (
-            <div key={move.id} style={styles.managedPillWrapper}>
-              <MovePill
-                label={move.name}
-                active={value === move.name}
-                onClick={() => onChange(move.name)}
-              />
-              <button
-                type="button"
-                title="この技を削除"
-                style={styles.removeButton}
-                onClick={() => {
-                  const ok = window.confirm(`「${move.name}」を削除しますか？`);
-                  if (ok) deleteMoveDefinition(characterId, move.id);
+          {moves.map((move) =>
+            editingMoveId === move.id ? (
+              <input
+                key={move.id}
+                type="text"
+                className="input-field"
+                autoFocus
+                style={styles.addInput}
+                value={move.name}
+                onChange={(event) => renameMoveDefinition(characterId, move.id, event.target.value)}
+                onBlur={() => setEditingMoveId(null)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === 'Escape') setEditingMoveId(null);
                 }}
-              >
-                ×
-              </button>
-            </div>
-          ))}
+              />
+            ) : (
+              <div key={move.id} style={styles.managedPillWrapper}>
+                <MovePill
+                  label={move.name}
+                  active={value === move.name}
+                  onClick={() => onChange(move.name)}
+                />
+                {canConfigureMoveDefinitionsLocally() && (
+                  <button
+                    type="button"
+                    title="技名を変更（登録済みのコンボ木にも反映されます）"
+                    style={styles.removeButton}
+                    onClick={() => setEditingMoveId(move.id)}
+                  >
+                    <PencilIcon size={9} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  title="この技を削除"
+                  style={styles.removeButton}
+                  onClick={() => {
+                    const ok = window.confirm(`「${move.name}」を削除しますか？`);
+                    if (ok) deleteMoveDefinition(characterId, move.id);
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            ),
+          )}
         </div>
       )}
 
@@ -259,6 +365,9 @@ function CharacterMoveGroupBody({
 }
 
 const SPECIAL_MOVE_STRENGTHS: MoveStrength[] = ['弱', '中', '強', 'OD'];
+// コマンド表示のアイコン色選択専用。ODは単色アイコンでは意味が伝わらず、ButtonIcon側でも
+// 「指定なし」と同じモノクロ扱いになるため選択肢に出さない（2026-11-01ユーザー指摘）
+const ICON_COLOR_STRENGTHS: MoveStrength[] = ['弱', '中', '強'];
 
 /**
  * strengthModeに応じて、「強度選択」欄に並べる選択肢（表示ラベルと技名に埋め込む接頭辞）を返す。
@@ -275,6 +384,9 @@ function getStrengthOptions(move: MoveDefinition): { label: string; prefix: stri
         { label: '無印', prefix: '' },
         { label: 'OD', prefix: 'OD' },
       ];
+    case 'fixed':
+      // fixedStrength未設定（登録途中）の間は選べる強度が無い＝未確定のまま
+      return move.fixedStrength ? [{ label: move.fixedStrength, prefix: move.fixedStrength }] : [];
     default:
       return SPECIAL_MOVE_STRENGTHS.map((strength) => ({ label: strength, prefix: strength }));
   }
@@ -316,19 +428,22 @@ function parseFlatSpecialMoveValue(value: string, moveName: string): { subLevel:
 
 /**
  * 解決済みの技名文字列（例:「強波動拳」「SA1(Lv. 1)」）が、movesの中のどのMoveDefinitionの
- * ものかを判定する（強度・特殊性能を問わず、素のMoveDefinition単位で照合する）。
- * requiredPrecedingMoveName（直前の技の制約）の判定に使う。該当が無ければnull
+ * ものか・何強度だったかを判定する（特殊性能は問わず、素のMoveDefinition単位で照合する）。
+ * requiredPrecedingMoveName/requiredPrecedingMoveStrength（直前の技の制約）の判定に使う。
+ * strengthはstrengthMode==='level'（強度という概念が無い技）ならnull、それ以外は
+ * プレフィックス文字列（''=無印/強度なし、'弱'/'中'/'強'/'OD'）。該当が無ければnull
  */
 function resolveMoveDefinitionForResolvedName(
   resolvedName: string,
   moves: MoveDefinition[],
-): MoveDefinition | null {
+): { move: MoveDefinition; strength: string | null } | null {
   for (const move of moves) {
     if (move.strengthMode === 'level') {
-      if (parseFlatSpecialMoveValue(resolvedName, move.name)) return move;
+      if (parseFlatSpecialMoveValue(resolvedName, move.name)) return { move, strength: null };
       continue;
     }
-    if (parseSpecialMoveValue(resolvedName, move)) return move;
+    const parsed = parseSpecialMoveValue(resolvedName, move);
+    if (parsed) return { move, strength: parsed.strength };
   }
   return null;
 }
@@ -350,6 +465,7 @@ function SpecialMoveGroupBody({
 }) {
   const addMoveDefinition = useAppStore((state) => state.addMoveDefinition);
   const deleteMoveDefinition = useAppStore((state) => state.deleteMoveDefinition);
+  const renameMoveDefinition = useAppStore((state) => state.renameMoveDefinition);
   const setMoveDefinitionShortName = useAppStore((state) => state.setMoveDefinitionShortName);
   const setMoveDefinitionHasSpecialVariant = useAppStore(
     (state) => state.setMoveDefinitionHasSpecialVariant,
@@ -361,9 +477,20 @@ function SpecialMoveGroupBody({
     (state) => state.setMoveDefinitionSpecialVariantOptions,
   );
   const setMoveDefinitionStrengthMode = useAppStore((state) => state.setMoveDefinitionStrengthMode);
+  const setMoveDefinitionFixedStrength = useAppStore((state) => state.setMoveDefinitionFixedStrength);
   const setMoveDefinitionRequiredPrecedingMoveName = useAppStore(
     (state) => state.setMoveDefinitionRequiredPrecedingMoveName,
   );
+  const setMoveDefinitionRequiredPrecedingMoveStrength = useAppStore(
+    (state) => state.setMoveDefinitionRequiredPrecedingMoveStrength,
+  );
+  const setMoveDefinitionExcludesPrecedingMoveFromDamage = useAppStore(
+    (state) => state.setMoveDefinitionExcludesPrecedingMoveFromDamage,
+  );
+  const setMoveDefinitionSpecialVariantButtonStrength = useAppStore(
+    (state) => state.setMoveDefinitionSpecialVariantButtonStrength,
+  );
+  const setMoveDefinitionCommand = useAppStore((state) => state.setMoveDefinitionCommand);
   const setMoveDefinitionFinishesComboOnSelect = useAppStore(
     (state) => state.setMoveDefinitionFinishesComboOnSelect,
   );
@@ -408,13 +535,20 @@ function SpecialMoveGroupBody({
   // valueが今開いている技のものであれば、その強度・特殊性能の選択状態を復元する
   const pickingMoveMatch = pickingMove && parsedValue?.move.id === pickingMove.id ? parsedValue : null;
 
-  // 直前のノードの技名（precedingMoveName）がどのMoveDefinitionに該当するか（強度・特殊性能は
-  // 問わない）。「特定の技の直後にしか出せない派生技」（requiredPrecedingMoveName）の判定に使う
-  const precedingMove = precedingMoveName
+  // 直前のノードの技名（precedingMoveName）がどのMoveDefinition・何強度に該当するか
+  // （特殊性能は問わない）。「特定の技の直後にしか出せない派生技」
+  // （requiredPrecedingMoveName/requiredPrecedingMoveStrength）の判定に使う
+  const precedingMatch = precedingMoveName
     ? resolveMoveDefinitionForResolvedName(precedingMoveName, moves)
     : null;
-  const isBlockedByPrecedingMove = (move: MoveDefinition) =>
-    Boolean(move.requiredPrecedingMoveName) && move.requiredPrecedingMoveName !== precedingMove?.name;
+  const precedingMove = precedingMatch?.move ?? null;
+  const isBlockedByPrecedingMove = (move: MoveDefinition) => {
+    if (!move.requiredPrecedingMoveName) return false;
+    if (move.requiredPrecedingMoveName !== precedingMove?.name) return true;
+    // requiredPrecedingMoveStrength未設定なら強度は問わない（従来通り）
+    if (!move.requiredPrecedingMoveStrength) return false;
+    return move.requiredPrecedingMoveStrength !== precedingMatch?.strength;
+  };
 
   const handlePickMove = (move: MoveDefinition) => {
     if (isBlockedByPrecedingMove(move)) return;
@@ -426,6 +560,17 @@ function SpecialMoveGroupBody({
     // 一覧のピルを押した時点で即確定する（下のパネルは呼び名編集等のためだけに開く）
     if (!wasPicked && move.strengthMode === 'none') {
       onChange(move.name, move.shortName);
+      return;
+    }
+
+    // strengthMode==='fixed'（弱/中/強/ODのうち1つでしか出せない技）も同様に、
+    // 選べる強度が実質1つしかないため即確定する（fixedStrength未設定の間は
+    // 確定しようがないため、下のパネルを開いて設定を促す）
+    if (!wasPicked && move.strengthMode === 'fixed' && move.fixedStrength) {
+      onChange(
+        `${move.fixedStrength}${move.name}`,
+        move.shortName ? `${move.fixedStrength}${move.shortName}` : undefined,
+      );
       return;
     }
 
@@ -470,7 +615,7 @@ function SpecialMoveGroupBody({
                   disabled={isBlockedByPrecedingMove(move)}
                   title={
                     isBlockedByPrecedingMove(move)
-                      ? `「${move.requiredPrecedingMoveName}」の直後でないと選べません`
+                      ? `「${move.requiredPrecedingMoveStrength ?? ''}${move.requiredPrecedingMoveName}」の直後でないと選べません`
                       : undefined
                   }
                   onClick={() => handlePickMove(move)}
@@ -498,7 +643,9 @@ function SpecialMoveGroupBody({
 
       {pickingMove && (
         <>
-          {pickingMove.strengthMode !== 'level' && pickingMove.strengthMode !== 'none' && (
+          {pickingMove.strengthMode !== 'level' &&
+            pickingMove.strengthMode !== 'none' &&
+            pickingMove.strengthMode !== 'fixed' && (
             <fieldset style={styles.fieldset}>
               <legend style={styles.legend}>強度選択</legend>
               <div style={styles.buttonRow}>
@@ -537,6 +684,29 @@ function SpecialMoveGroupBody({
 
           {canConfigureMoveDefinitionsLocally() && (
             <fieldset style={styles.fieldset}>
+              <legend style={styles.legend}>技名（登録済みのコンボ木・派生技の制約にも反映されます）</legend>
+              <input
+                type="text"
+                className="input-field"
+                style={styles.addInput}
+                value={pickingMove.name}
+                onChange={(event) => renameMoveDefinition(characterId, pickingMove.id, event.target.value)}
+              />
+            </fieldset>
+          )}
+
+          {canConfigureMoveDefinitionsLocally() && (
+            <fieldset style={styles.fieldset}>
+              <legend style={styles.legend}>コマンド（「コマンド表示」機能用・準備中）</legend>
+              <CommandEditor
+                command={pickingMove.command}
+                onChange={(command) => setMoveDefinitionCommand(characterId, pickingMove.id, command)}
+              />
+            </fieldset>
+          )}
+
+          {canConfigureMoveDefinitionsLocally() && (
+            <fieldset style={styles.fieldset}>
               <legend style={styles.legend}>派生技の制約（追加入力など）</legend>
               <select
                 className="input-field"
@@ -559,6 +729,49 @@ function SpecialMoveGroupBody({
                     </option>
                   ))}
               </select>
+              {pickingMove.requiredPrecedingMoveName && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    直前の技に求める強度（任意。例: OD版の後にしか出せない技）:
+                  </span>
+                  <MovePill
+                    label="指定なし"
+                    active={!pickingMove.requiredPrecedingMoveStrength}
+                    onClick={() =>
+                      setMoveDefinitionRequiredPrecedingMoveStrength(characterId, pickingMove.id, undefined)
+                    }
+                  />
+                  {SPECIAL_MOVE_STRENGTHS.map((strength) => (
+                    <MovePill
+                      key={strength}
+                      label={strength}
+                      active={pickingMove.requiredPrecedingMoveStrength === strength}
+                      onClick={() =>
+                        setMoveDefinitionRequiredPrecedingMoveStrength(characterId, pickingMove.id, strength)
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+              {pickingMove.requiredPrecedingMoveName && (
+                <label
+                  style={{ ...styles.checkboxLabel, marginTop: 6 }}
+                  title="オンにすると、直前の技（上で選んだ技）は実戦では当てていない/派生のためだけに経由する技とみなし、ダメージ・Dゲージ・SAゲージの自動計算から直前ノードぶんを自動的に除外する（マノンのメダル切り替えのように、直前の技自体は別ヒットとして数えるべきでない技の場合に使う。空振り属性を手動で付けなくてよくなる）"
+                >
+                  <input
+                    type="checkbox"
+                    checked={pickingMove.excludesPrecedingMoveFromDamage ?? false}
+                    onChange={(event) =>
+                      setMoveDefinitionExcludesPrecedingMoveFromDamage(
+                        characterId,
+                        pickingMove.id,
+                        event.target.checked,
+                      )
+                    }
+                  />
+                  直前の技は経由のためだけで、ダメージ・ゲージ計算に含めない
+                </label>
+              )}
             </fieldset>
           )}
 
@@ -607,6 +820,32 @@ function SpecialMoveGroupBody({
                   />
                   強度ではなく、レベルで区別する技
                 </label>
+                <label style={styles.checkboxLabel}>
+                  <input
+                    type="radio"
+                    name={`strength-mode-${pickingMove.id}`}
+                    checked={pickingMove.strengthMode === 'fixed'}
+                    onChange={() => setMoveDefinitionStrengthMode(characterId, pickingMove.id, 'fixed')}
+                  />
+                  弱・中・強・ODのうち1つでしか出せない技（例: 強キックでしか出ない技）
+                </label>
+                {pickingMove.strengthMode === 'fixed' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingLeft: 22 }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>出せる強度:</span>
+                    <div style={styles.buttonRow}>
+                      {SPECIAL_MOVE_STRENGTHS.map((strength) => (
+                        <MovePill
+                          key={strength}
+                          label={strength}
+                          active={pickingMove.fixedStrength === strength}
+                          onClick={() =>
+                            setMoveDefinitionFixedStrength(characterId, pickingMove.id, strength)
+                          }
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </AccordionSection>
           )}
@@ -698,6 +937,20 @@ function SpecialMoveGroupBody({
                         setMoveDefinitionSpecialVariantsForStrength(characterId, pickingMove.id, strength, next)
                       }
                       canManage={canConfigureMoveDefinitionsLocally()}
+                      buttonStrengthOverrides={
+                        strength === 'OD' ? pickingMove.specialVariantButtonStrengths : undefined
+                      }
+                      onButtonStrengthOverrideChange={
+                        strength === 'OD'
+                          ? (variant, buttonStrength) =>
+                              setMoveDefinitionSpecialVariantButtonStrength(
+                                characterId,
+                                pickingMove.id,
+                                variant,
+                                buttonStrength,
+                              )
+                          : undefined
+                      }
                     />
                   );
                 })()}
@@ -762,6 +1015,8 @@ function SpecialVariantRegistration({
   onSelectVariant,
   onOptionsChange,
   canManage = true,
+  buttonStrengthOverrides,
+  onButtonStrengthOverrideChange,
 }: {
   options: string[];
   activeVariant: string | null;
@@ -770,6 +1025,11 @@ function SpecialVariantRegistration({
   // falseの間、既存の選択肢（ピル）はそのまま選べるが、新規登録欄と削除ボタンは隠す。
   // 「登録済みの前提でコンボを組むだけ」の公開Web向け（2026-09-28ユーザー要望）
   canManage?: boolean;
+  // 選択肢ごとのコマンド表示アイコン色上書き（主にOD強度の選択肢向け。技データ画面で
+  // ODなのに選択肢ごとに実際のボタン強度が決まっている技を、別技に分けずアイコンだけ
+  // 正しい色にしたい場合に使う。未指定なら上書きUI自体を出さない＝2026-10-29ユーザー要望）
+  buttonStrengthOverrides?: Partial<Record<string, MoveStrength>>;
+  onButtonStrengthOverrideChange?: (variant: string, buttonStrength: MoveStrength | undefined) => void;
 }) {
   const [draftVariant, setDraftVariant] = useState('');
 
@@ -788,23 +1048,43 @@ function SpecialVariantRegistration({
   return (
     <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
       {options.length > 0 && (
-        <div style={styles.buttonRow}>
+        <div style={{ display: 'grid', gap: 6 }}>
           {options.map((variant) => (
-            <div key={variant} style={styles.managedPillWrapper}>
-              <MovePill
-                label={variant}
-                active={activeVariant === variant}
-                onClick={() => onSelectVariant(variant)}
-              />
-              {canManage && (
-                <button
-                  type="button"
-                  title="この選択肢を削除"
-                  style={styles.removeButton}
-                  onClick={() => handleRemove(variant)}
-                >
-                  ×
-                </button>
+            <div key={variant} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <div style={styles.managedPillWrapper}>
+                <MovePill
+                  label={variant}
+                  active={activeVariant === variant}
+                  onClick={() => onSelectVariant(variant)}
+                />
+                {canManage && (
+                  <button
+                    type="button"
+                    title="この選択肢を削除"
+                    style={styles.removeButton}
+                    onClick={() => handleRemove(variant)}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              {canManage && onButtonStrengthOverrideChange && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>アイコン色:</span>
+                  <MovePill
+                    label="指定なし"
+                    active={!buttonStrengthOverrides?.[variant]}
+                    onClick={() => onButtonStrengthOverrideChange(variant, undefined)}
+                  />
+                  {ICON_COLOR_STRENGTHS.map((strength) => (
+                    <MovePill
+                      key={strength}
+                      label={strength}
+                      active={buttonStrengthOverrides?.[variant] === strength}
+                      onClick={() => onButtonStrengthOverrideChange(variant, strength)}
+                    />
+                  ))}
+                </span>
               )}
             </div>
           ))}
@@ -861,6 +1141,20 @@ function SuperArtGroupBody({
     (state) => state.setMoveDefinitionFinishesComboOnSelect,
   );
 
+  // SAはどれを使っても経路が変わらない締め方になることが多いため、SA1〜3を1本ずつ分岐
+  // させず「SA1/SA2/SA3」のように「/」区切りで束ねて1つのノードとして置けるようにする
+  // （実際に使ったSAは末端ノードのBranchStatsEditor.tsxで選ぶ。2026-10-16ユーザー要望）。
+  // 「選択」ボタン自体を複数同時に押せるトグルにし、専用のチェックボックスは置かない
+  // （2026-10-16ユーザー指摘：別のチェックは不要、「選択」を複数押せれば十分）
+  const selectedNames = value.split('/');
+  const toggleMove = (moveName: string) => {
+    const next = selectedNames.includes(moveName)
+      ? selectedNames.filter((name) => name !== moveName)
+      : [...selectedNames, moveName];
+    // 表示順(moves配列の登録順)を保ってから「/」で結合する
+    onChange(moves.filter((move) => next.includes(move.name)).map((move) => move.name).join('/'));
+  };
+
   return (
     <div style={{ display: 'grid', gap: 10 }}>
       {moves.map((move) => {
@@ -878,7 +1172,12 @@ function SuperArtGroupBody({
         return (
           <div key={move.id} style={{ display: 'grid', gap: 6 }}>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <MovePill label="選択" active={value === move.name} onClick={() => onChange(move.name)} />
+              <MovePill
+                label="選択"
+                active={selectedNames.includes(move.name)}
+                title="複数同時に選ぶと「SA1/SA2」のように1つのノードにまとめられます"
+                onClick={() => toggleMove(move.name)}
+              />
               <input
                 type="text"
                 className="input-field"
@@ -1050,6 +1349,9 @@ const styles: Record<string, CSSProperties> = {
     right: -6,
     width: 16,
     height: 16,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: '50%',
     border: '1px solid var(--border)',
     background: 'var(--bg-surface)',

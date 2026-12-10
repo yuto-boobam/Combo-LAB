@@ -47,8 +47,10 @@ type Props = {
   readOnly?: boolean;
   specialNote?: string;
   onSpecialNoteChange?: (note: string) => void;
-  // 「コンボ情報確認」チェックボックスをディレイと同じ行に並べたい呼び出し元だけ渡す
-  // （2026-08-28ユーザー要望）。未指定なら従来通りディレイ単独の行のまま
+  // 「ここにもコンボ情報欄を表示」チェックボックスをディレイと同じ行に並べたい呼び出し元だけ
+  // 渡す（2026-08-28ユーザー要望。ラベルは2026-10-07ユーザー指摘で「コンボ情報確認」から
+  // 変更：何をするチェックボックスか伝わらないとの指摘のため）。未指定なら従来通り
+  // ディレイ単独の行のまま
   recordsBranchStats?: boolean;
   onRecordsBranchStatsChange?: (checked: boolean) => void;
   // trueの間、「壁やられ」「スタン」「空中パニカン」（共通システム技「インパクト」でしか
@@ -96,6 +98,25 @@ export function AttributeEditor({
   ) => {
     const without = value.filter((attribute) => attribute.type !== type);
     onChange(enabled ? [...without, { type, hitOrGuard }] : without);
+  };
+
+  // 「端以外」（位置限定のうち端限定ではないもの）。端限定(cornerLimited)と違い、
+  // どんな位置かが技ごとに違うため自由記述のnoteを伴う（壁やられ・スタンと同じ
+  // 「チェックのON/OFFに発生条件を伴う」考え方）。チェックを外すとnoteも一緒に消える。
+  // ラベルは「位置限定（端以外）」だと長いため「端以外」のみにした
+  // （2026-10-07ユーザー指摘：初見でもわかる簡潔な表記にしたい）
+  const positionLimitedAttr = value.find(
+    (attribute): attribute is Extract<NodeAttribute, { type: 'positionLimited' }> =>
+      attribute.type === 'positionLimited',
+  );
+  const togglePositionLimited = (enabled: boolean) => {
+    const without = value.filter((attribute) => attribute.type !== 'positionLimited');
+    onChange(enabled ? [...without, { type: 'positionLimited', note: '' }] : without);
+  };
+  const setPositionLimitedNote = (note: string) => {
+    onChange(
+      value.map((attribute) => (attribute.type === 'positionLimited' ? { ...attribute, note } : attribute)),
+    );
   };
 
   const setExclusiveGroup = (
@@ -164,6 +185,53 @@ export function AttributeEditor({
           ディレイ
         </label>
 
+        {/* 端限定(cornerLimited)は登録数が非常に多いため、状況限とは別の専用チェックボックスに
+            した（2026-10-04ユーザー要望）。木のノード上は専用バッジ（「端」の文字）で示す */}
+        <label style={styles.checkboxRow}>
+          <input
+            type="checkbox"
+            checked={has('cornerLimited')}
+            disabled={readOnly}
+            onChange={() => toggleIndependent('cornerLimited')}
+          />
+          端限定
+        </label>
+
+        {/* ヒットすると攻撃側と防御側の位置が入れ替わる技。端限定・位置限定と同じ専用バッジ
+            （「替」の文字）で示す（2026-11-05ユーザー要望） */}
+        <label style={styles.checkboxRow}>
+          <input
+            type="checkbox"
+            checked={has('positionSwap')}
+            disabled={readOnly}
+            onChange={() => toggleIndependent('positionSwap')}
+          />
+          入れ替え
+        </label>
+
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <label style={styles.checkboxRow}>
+            <input
+              type="checkbox"
+              checked={Boolean(positionLimitedAttr)}
+              disabled={readOnly}
+              onChange={() => togglePositionLimited(!positionLimitedAttr)}
+            />
+            端以外
+          </label>
+          {positionLimitedAttr && (
+            <input
+              type="text"
+              className="input-field"
+              style={styles.positionNoteInput}
+              placeholder="例: 画面中央限定"
+              value={positionLimitedAttr.note}
+              readOnly={readOnly}
+              onChange={(event) => setPositionLimitedNote(event.target.value)}
+            />
+          )}
+        </div>
+
         {isImpactMove ? (
           <>
             <label style={styles.checkboxRow}>
@@ -205,14 +273,17 @@ export function AttributeEditor({
         )}
 
         {onRecordsBranchStatsChange && (
-          <label style={styles.checkboxRow}>
+          <label
+            style={styles.checkboxRow}
+            title="チェックすると、このノードが末端でなくても「コンボの情報」欄（ダメージ等）を表示できます（あえて途中で止めて記録したい場合に使います）"
+          >
             <input
               type="checkbox"
               checked={recordsBranchStats ?? false}
               disabled={readOnly}
               onChange={(event) => onRecordsBranchStatsChange(event.target.checked)}
             />
-            コンボ情報確認
+            ここにもコンボ情報欄を表示
           </label>
         )}
       </div>
@@ -356,5 +427,10 @@ const styles: Record<string, CSSProperties> = {
     padding: '8px 10px',
     resize: 'vertical',
     fontFamily: 'inherit',
+  },
+  positionNoteInput: {
+    fontSize: 12,
+    padding: '6px 10px',
+    width: 160,
   },
 };

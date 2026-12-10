@@ -21,12 +21,13 @@ function makeBranchStats(overrides: Partial<ComboBranchStats> = {}): ComboBranch
     saGaugeRating: null,
     carryRating: null,
     okizemeRating: null,
+    isOkizemeFromLibrary: false,
+    linkedOkizemeNodeRef: null,
     difficultyRating: null,
     overallRating: null,
     isOverallRatingAutoSynced: true,
     plusFrame: null,
-    isThrowRange: false,
-    canOkizeme: false,
+    okizemeUnavailable: false,
     isFavorite: false,
     startHitCondition: null,
     isJustParryStart: false,
@@ -69,6 +70,7 @@ function makeHit(overrides: Partial<MoveHitStats> = {}): MoveHitStats {
     minDamageGuaranteePercent: null,
     dGaugeGainDuringRush: null,
     cancelType: null,
+    cancelableSuperArts: [],
     ...overrides,
   };
 }
@@ -151,7 +153,6 @@ describe('collectComboEndingSummaries（通常の木）', () => {
         damage: 1200,
         overallRating: 2, // ノード自身（何も追加しない場合）の評価
         plusFrame: -2,
-        isThrowRange: false,
         finishingMoveOptions: [
           {
             name: 'SA3',
@@ -165,8 +166,7 @@ describe('collectComboEndingSummaries（通常の木）', () => {
             overallRating: 5, // SA3で締めた場合専用の評価
             isOverallRatingAutoSynced: false,
             plusFrame: 10,
-            isThrowRange: true,
-            canOkizeme: true,
+            okizemeUnavailable: true,
           },
         ],
       }),
@@ -189,14 +189,13 @@ describe('collectComboEndingSummaries（通常の木）', () => {
     // ベース行（何も追加しない）はノード自身の評価のまま
     expect(base.branchStats?.overallRating).toBe(2);
     expect(base.branchStats?.plusFrame).toBe(-2);
-    expect(base.branchStats?.isThrowRange).toBe(false);
+    expect(base.branchStats?.okizemeUnavailable).toBe(false);
 
-    // SA3を追加した行は、SA3専用に登録した評価・プラスフレーム・投げ間合い・起き攻め可能が
+    // SA3を追加した行は、SA3専用に登録した評価・プラスフレーム・置き攻め不可が
     // 反映され、ノード自身の値を引き継がない
     expect(withSA.branchStats?.overallRating).toBe(5);
     expect(withSA.branchStats?.plusFrame).toBe(10);
-    expect(withSA.branchStats?.isThrowRange).toBe(true);
-    expect(withSA.branchStats?.canOkizeme).toBe(true);
+    expect(withSA.branchStats?.okizemeUnavailable).toBe(true);
   });
 
   it('分岐している場合は分岐ごとに別の終端として拾う', () => {

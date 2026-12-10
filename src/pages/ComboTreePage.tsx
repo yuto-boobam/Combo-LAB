@@ -6,22 +6,24 @@
 // 1キャラは始動技ごとに複数の木（森）を持つ。すべての木は1本ずつのカード画面に分けず、
 // この1つのキャンバス内に縦に並べて同時表示する（木ごとにラベルを付けて見分ける）。
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAppStore, useVisibleCharacters } from '../store';
 import Header from '../components/Header';
 import { MoveNodeCircle } from '../components/MoveNodeCircle';
 import { GroupPillNode } from '../components/GroupPillNode';
 import { NodeDragGhost } from '../components/NodeDragGhost';
+import { PencilIcon } from '../components/icons/PencilIcon';
 import { SideDrawerPanel } from '../components/combo/SideDrawerPanel';
 import { ComboRankingList } from '../components/combo/ComboRankingList';
-import { ConfirmDialog } from '../components/ConfirmDialog';
+import { OkizemeTreeView } from '../components/okizeme/OkizemeTreeView';
 import { hasGuestSeenTutorial } from '../utils/guestTutorialSession';
 import type { ComboTree, MoveNode } from '../types';
 import { resolveBorderColorKind, NODE_LINE_COLOR_VAR } from '../utils/nodeVisualStyle';
 import { findNodeInComboTrees } from '../utils/comboTreeSearch';
 import { startNodeDrag } from '../utils/nodeDragController';
 import { nodeWidthFor, GROUP_PILL_WIDTH } from '../utils/nodeSizing';
-import { applyManualLineBreaks, resolveDisplayLabel } from '../utils/textDisplay';
+import { buildMoveCommandLookup, resolveCommandIconDisplay, type ResolvedMoveRow } from '../utils/moveCommandDisplay';
+import { resolveDisplayLabel } from '../utils/textDisplay';
 import { parseStarterMoveOptionsText, serializeStarterMoveOptions } from '../utils/starterMoveOptions';
 import { TUTORIAL_CHARACTER_ID } from '../data/tutorialCharacter';
 import {
@@ -45,6 +47,7 @@ import {
   CANVAS_PADDING,
   DRAWER_WIDTH,
   TREE_BLOCK_GAP,
+  GROUP_ROW_GAP,
   EXIT_TRANSITION_MS,
   MIN_ZOOM,
   MAX_ZOOM,
@@ -78,18 +81,30 @@ const GENERIC_STARTER_LIST_ROW_HEIGHT = 16;
 function shiftPositions(
   positions: Map<string, NodePosition>,
   offsetY: number,
+  // グループ表示モードで、同じ用途のグループを横並びにする時だけ使う（2026-10-14ユーザー要望）
+  offsetX = 0,
 ): Map<string, NodePosition> {
   const shifted = new Map<string, NodePosition>();
-  positions.forEach((pos, id) => shifted.set(id, { ...pos, y: pos.y + offsetY }));
+  positions.forEach((pos, id) => shifted.set(id, { ...pos, x: pos.x + offsetX, y: pos.y + offsetY }));
   return shifted;
 }
 
 // computeTreeLayoutへ渡すノードごとの幅の上書き。特殊記入があるノードや
 // グループピル（pillIds）は広めの値を返すため、木のレイアウト計算と実際の
 // 見た目（MoveNodeCircle/GroupPillNode）がズレないようにする
-function collectNodeWidths(node: MoveNode, widths: Record<string, number>, pillIds?: Set<string>): void {
-  widths[node.id] = pillIds?.has(node.id) ? GROUP_PILL_WIDTH : nodeWidthFor(node);
-  node.children.forEach((child) => collectNodeWidths(child, widths, pillIds));
+// commandLookupを渡すと（＝コマンド表示モード中）、MoveNodeCircle.tsxが実際に表示する
+// アイコンと同じ内容から幅を見積もる。技名ベースの計算のままレイアウトしてしまうと、
+// 実際の描画（アイコンの折り返し）とズレてノードが縦に伸びてしまう
+// （2026-11-01ユーザー指摘：コマンド表示時にノードサイズが変わらず縦に伸びている）
+function collectNodeWidths(
+  node: MoveNode,
+  widths: Record<string, number>,
+  pillIds?: Set<string>,
+  commandLookup?: Map<string, ResolvedMoveRow> | null,
+): void {
+  const commandIcon = commandLookup ? resolveCommandIconDisplay(node.moveName, commandLookup) : null;
+  widths[node.id] = pillIds?.has(node.id) ? GROUP_PILL_WIDTH : nodeWidthFor(node, commandIcon);
+  node.children.forEach((child) => collectNodeWidths(child, widths, pillIds, commandLookup));
 }
 
 export function ComboTreePage() {
@@ -100,7 +115,6 @@ export function ComboTreePage() {
   const selectCharacter = useAppStore((state) => state.selectCharacter);
   const hasSeenTutorialIntro = useAppStore((state) => state.hasSeenTutorialIntro);
   const markTutorialIntroSeen = useAppStore((state) => state.markTutorialIntroSeen);
-  const resetTutorial = useAppStore((state) => state.resetTutorial);
   const collapsedNodeIds = useAppStore((state) => state.collapsedNodeIds);
   const toggleNodeExpanded = useAppStore((state) => state.toggleNodeExpanded);
   const selectedNodeId = useAppStore((state) => state.selectedNodeId);
@@ -121,17 +135,24 @@ export function ComboTreePage() {
   const toggleGroupExpanded = useAppStore((state) => state.toggleGroupExpanded);
   const collapseAllGroups = useAppStore((state) => state.collapseAllGroups);
   const renameComboGroup = useAppStore((state) => state.renameComboGroup);
+  const setComboGroupPurpose = useAppStore((state) => state.setComboGroupPurpose);
   const matchModeAnchorId = useAppStore((state) => state.matchModeAnchorId);
   const setMatchSelectedIds = useAppStore((state) => state.setMatchSelectedIds);
   const matchedAnchorIds = useAppStore((state) => state.matchedAnchorIds);
   const startEditingMatch = useAppStore((state) => state.startEditingMatch);
   const copyGroupToClipboard = useAppStore((state) => state.copyGroupToClipboard);
+  const groupMergeSelectedIds = useAppStore((state) => state.groupMergeSelectedIds);
+  const toggleGroupMergeSelection = useAppStore((state) => state.toggleGroupMergeSelection);
+  const clearGroupMergeSelection = useAppStore((state) => state.clearGroupMergeSelection);
+  const confirmGroupMerge = useAppStore((state) => state.confirmGroupMerge);
   const startGroupSync = useAppStore((state) => state.startGroupSync);
   const replaceModeAnchorId = useAppStore((state) => state.replaceModeAnchorId);
   const cancelCopyMode = useAppStore((state) => state.cancelCopyMode);
   const cancelGroupMode = useAppStore((state) => state.cancelGroupMode);
   const cancelMatchMode = useAppStore((state) => state.cancelMatchMode);
   const cancelReplaceSelection = useAppStore((state) => state.cancelReplaceSelection);
+  const commandDisplayMode = useAppStore((state) => state.commandDisplayMode);
+  const toggleCommandDisplayMode = useAppStore((state) => state.toggleCommandDisplayMode);
 
   const character = useMemo(
     () => characters.find((item) => item.id === selectedCharacterId) ?? null,
@@ -139,6 +160,14 @@ export function ComboTreePage() {
   );
 
   const trees = useMemo(() => character?.comboTrees ?? [], [character]);
+
+  // コマンド表示モード中だけ、木のレイアウト計算（nodeWidthFor）にも実際に表示される
+  // アイコン内容を渡せるよう、ここで1回だけ技名→コマンドの対応表を作る
+  // （MoveNodeCircle.tsx側も同じ内容を自前で解決して描画する。2026-10-31ユーザー要望）
+  const commandLookup = useMemo(
+    () => (commandDisplayMode && character ? buildMoveCommandLookup(character.moveList) : null),
+    [commandDisplayMode, character],
+  );
 
   // チュートリアル用キャラクターだけ、ゲストモードでも編集できるようにする例外
   // （それ以外のキャラはゲスト＝閲覧専用のまま。詳細はTUTORIAL_CHARACTER_ID参照）
@@ -185,6 +214,8 @@ export function ComboTreePage() {
 
   const groupSelectedSet = useMemo(() => new Set(groupSelectedIds), [groupSelectedIds]);
 
+  const groupMergeSelectedSet = useMemo(() => new Set(groupMergeSelectedIds), [groupMergeSelectedIds]);
+
   const expandedGroupSet = useMemo(() => new Set(expandedGroupIds), [expandedGroupIds]);
 
   // ── 一致検索モード: 起点から分岐のない一本道だけが選択候補になる（グループ化モードと同じ考え方）
@@ -229,8 +260,12 @@ export function ComboTreePage() {
   // 誘導ガイドを強制するのは「まだ一度も最後まで見ていない」時だけにする。ログイン済み
   // アカウントはstore側(hasSeenTutorialIntro、localStorageへ永続化)、ゲストはタブを
   // 閉じるまでのsessionStorage(guestTutorialSession.ts)で判定を分ける
-  // （2026-08-31ユーザー指定）。「チュートリアル」ボタンからの再挑戦は、この初期値に
-  // 頼らずhandleRestartTutorialConfirmで直接ステップを'intro'へ戻す
+  // （2026-08-31ユーザー指定）。「もう一度行う」はキャラクター選択画面の「使い方ガイド」
+  // カードから行う（CharacterSelectPage.tsx参照。resetTutorial()で既視フラグを解除した
+  // 上でこのページへ新規に遷移してくるため、この初期値計算だけで'intro'へ戻る。
+  // 2026-11-05ユーザー要望：チュートリアルの再挑戦導線はコンボ画面ではなくキャラクター
+  // 選択画面だけに置くべき、という指摘を受けてこのページからは「チュートリアル」
+  // ボタン自体を削除した）
   const alreadySeenTutorial = isGuest ? hasGuestSeenTutorial() : hasSeenTutorialIntro;
   const [tutorialGuideStep, setTutorialGuideStep] = useState<TutorialGuideStep>(() =>
     character?.id === TUTORIAL_CHARACTER_ID && !alreadySeenTutorial ? 'intro' : 'done',
@@ -247,20 +282,6 @@ export function ComboTreePage() {
       markTutorialIntroSeen();
     }
   }, [character?.id, tutorialGuideStep, markTutorialIntroSeen]);
-
-  // 「チュートリアル」ボタン（誘導ガイドをもう一度行う）の確認ダイアログ
-  const [isTutorialResetConfirmOpen, setIsTutorialResetConfirmOpen] = useState(false);
-  const handleConfirmTutorialRestart = () => {
-    resetTutorial();
-    selectCharacter(TUTORIAL_CHARACTER_ID);
-    // character切り替えではComboTreePage自体は再マウントされないため、誘導ガイド関連の
-    // ローカルstateはここで明示的にリセットしないと'done'のまま固まってしまう
-    setTutorialGuideStep('intro');
-    setIsDrawerOpen(false);
-    setClosingMessagePage(1);
-    setIsClosingMessageDismissed(false);
-    setIsTutorialResetConfirmOpen(false);
-  };
 
   // ⑤完了後の締めの説明（「グループ化や一覧表示など...」）を、'intro'と同じ中央ポップアップで
   // 一度だけ見せる。実際の操作場所（グループ展開）に近い画面中央付近で説明すべき、閉じても
@@ -365,6 +386,13 @@ export function ComboTreePage() {
   // （2026-09-15ユーザー指摘：既にコンボがある時までドロワーが自動で開いてしまう不具合）
   const [isDrawerOpen, setIsDrawerOpen] = useState(() => trees.length === 0);
 
+  // ──「コンボ」か「置き攻め」か。キャラクター単位のデータセット切り替え（既存の
+  // treeViewMode「コンボ／グループ」タブ＋単独の「コンボデータ一覧」ボタンとは別軸で、
+  // 置き攻めはコンボ木とは
+  // 独立した森(Character.okizemeTrees)を持つため、comboTreesの表示モードではなく
+  // データセットそのものを切り替える。2026-10-09ユーザー要望）
+  const [libraryMode, setLibraryMode] = useState<'combo' | 'okizeme'>('combo');
+
   // ── コンボ/グループ表示モードの切り替え。「グループ」は名前付きグループの
   // 全出現箇所だけを一覧する読み取り中心のビュー（実データはcomboTreesのまま）
   const [treeViewMode, setTreeViewMode] = useState<'combo' | 'group' | 'list'>('combo');
@@ -385,6 +413,12 @@ export function ComboTreePage() {
     }
   }, [treeViewMode, copyModeAnchorId, groupModeActive, matchModeAnchorId, replaceModeAnchorId]);
 
+  // グループ画面で複数のグループ（の特定の出現箇所）を選んで統合するための選択モード。
+  // 「グループを統合する」ボタンを押している間だけ各グループ名の横にチェックボックスが
+  // 現れる（2026-11-05ユーザー要望：普段は隠れていて邪魔にならない、押した時だけ選択
+  // 操作に入れる形にしたい）
+  const [isGroupMergeSelectMode, setIsGroupMergeSelectMode] = useState(false);
+
   // 上記の自動切り替えがある間は「グループ」「一覧」タブを押しても即座にコンボタブへ
   // 戻されてしまい、ボタンが反応しないように見える。タブを明示的に押した時は、その意思を
   // 優先して進行中のモードをキャンセルしてから切り替える
@@ -396,6 +430,10 @@ export function ComboTreePage() {
         if (matchModeAnchorId) cancelMatchMode();
         if (replaceModeAnchorId) cancelReplaceSelection();
       }
+      if (mode !== 'group' && isGroupMergeSelectMode) {
+        setIsGroupMergeSelectMode(false);
+        clearGroupMergeSelection();
+      }
       setTreeViewMode(mode);
     },
     [
@@ -403,10 +441,12 @@ export function ComboTreePage() {
       groupModeActive,
       matchModeAnchorId,
       replaceModeAnchorId,
+      isGroupMergeSelectMode,
       cancelCopyMode,
       cancelGroupMode,
       cancelMatchMode,
       cancelReplaceSelection,
+      clearGroupMergeSelection,
     ],
   );
 
@@ -447,18 +487,43 @@ export function ComboTreePage() {
     [selectedCharacterId, copyGroupToClipboard],
   );
 
-  // グループ画面から「このグループを編集して一括反映」を押した時の入り口。コンボタブへ
-  // 切り替えて該当ノードまでスクロールしつつ、他の出現箇所の検索・編集前スナップショットの
-  // 取得までまとめて済ませる（startGroupSync参照。2026-08-28ユーザー要望：
-  // グループ画面→自由に技を付け足す→他の一致箇所に反映、という流れを1クリックで開始する）
+  // グループ画面から「このグループを編集して一括反映」を押した時の入り口。他の出現箇所の
+  // 検索・編集前スナップショットの取得をまとめて済ませ、サイドドロワーを開く（startGroupSync
+  // 参照。2026-08-28ユーザー要望：グループ画面→自由に技を付け足す→他の一致箇所に反映、
+  // という流れを1クリックで開始する）。サイドドロワー自体はtreeViewModeに関わらず同じ
+  // selectedNodeIdを見て描画されるため、コンボタブへ切り替えなくてもグループ画面に
+  // 留まったまま編集〜一括反映まで完結できる（2026-10-21ユーザー要望：グループ内でも
+  // サイドドロワーから編集できるようにしたい）
   const startGroupSyncFromGroupView = useCallback(
     (nodeId: string) => {
       if (!selectedCharacterId) return;
-      setTreeViewMode('combo');
       startGroupSync(selectedCharacterId, nodeId);
-      setPendingJumpNodeId(nodeId);
+      setIsDrawerOpen(true);
     },
     [selectedCharacterId, startGroupSync],
+  );
+
+  // グループ画面で複数のグループ（の特定の出現箇所）を選んで統合し、新しい1つのグループに
+  // まとめてクリップボードへ入れる機能。「グループを統合する」ボタンを押している間だけ
+  // 各グループ名の横にチェックボックスが現れる（2026-11-05ユーザー要望：普段は隠れていて
+  // 邪魔にならない、押した時だけ選択操作に入れる形にしたい）
+  const toggleGroupMergeSelectMode = useCallback(() => {
+    setIsGroupMergeSelectMode((active) => {
+      if (active) clearGroupMergeSelection();
+      return !active;
+    });
+  }, [clearGroupMergeSelection]);
+
+  // 確定後はサイドドロワーを開き、現れるクリップボードプレビューをそのままドラッグ＆
+  // ドロップで挿入できるようにする
+  const confirmGroupMergeFromGroupView = useCallback(
+    (name: string, isReusable: boolean) => {
+      if (!selectedCharacterId) return;
+      confirmGroupMerge(selectedCharacterId, name, isReusable);
+      setIsGroupMergeSelectMode(false);
+      setIsDrawerOpen(true);
+    },
+    [selectedCharacterId, confirmGroupMerge],
   );
 
   // ── ドラッグで画面を動かす（パン）
@@ -523,6 +588,24 @@ export function ComboTreePage() {
     [character],
   );
 
+  // グループ表示モードで、同じ用途のグループを1ブロックにまとめるための参照（2026-10-14ユーザー要望）
+  const groupPurposeById = useMemo(
+    () => new Map((character?.namedComboGroups ?? []).map((group) => [group.id, group.purpose])),
+    [character],
+  );
+  // 用途の入力時にこれまで使った用途をサジェストできるようにする（datalist用）
+  const existingGroupPurposes = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          (character?.namedComboGroups ?? [])
+            .map((group) => group.purpose)
+            .filter((purpose): purpose is string => Boolean(purpose)),
+        ),
+      ),
+    [character],
+  );
+
   // ── すべての木を縦に積み上げて1つのキャンバスにする。
   // 各木は描画直前に buildGroupView で「表示用の木」に変換してからレイアウト計算に渡す
   // （折りたたまれたグループ区間を1個の合成ノードに差し替える。実データには一切手を入れない）
@@ -543,7 +626,7 @@ export function ComboTreePage() {
       groupView.expandedGroupStartMetaById.forEach((meta, id) => expandedGroupStartMetaById.set(id, meta));
 
       const nodeWidths: Record<string, number> = {};
-      collectNodeWidths(viewRoot, nodeWidths, new Set(groupView.pillMetaById.keys()));
+      collectNodeWidths(viewRoot, nodeWidths, new Set(groupView.pillMetaById.keys()), commandLookup);
       const layout = computeTreeLayout(viewRoot, collapsedSet, nodeHeights, TREE_LAYOUT_CONFIG, nodeWidths);
 
       const columns: TaggedColumn[] = [];
@@ -587,13 +670,20 @@ export function ComboTreePage() {
       expandedGroupStartMetaById,
       columns: blocks.flatMap((block) => block.columns),
     };
-  }, [trees, collapsedSet, nodeHeights, groupNameById, expandedGroupSet]);
+  }, [trees, collapsedSet, nodeHeights, groupNameById, expandedGroupSet, commandLookup]);
 
   // ── グループ表示モード: 名前付きグループの全出現箇所を、木を横断して集めて
-  // 1出現=1本道として並べる（実データには手を入れない。詳細は groupOccurrences.ts 参照）
+  // 1出現=1本道として並べる（実データには手を入れない。詳細は groupOccurrences.ts 参照）。
+  // 「今回限り」で統合したグループ（isTemporary）は、木の中での折りたたみピル表示自体は
+  // 他のグループと同じようにできる必要があるため名前解決(groupNameById)には含めるが、
+  // この一覧（グループタブ自体）には出さない（2026-11-05ユーザー要望）
+  const temporaryGroupIds = useMemo(
+    () => new Set((character?.namedComboGroups ?? []).filter((group) => group.isTemporary).map((group) => group.id)),
+    [character],
+  );
   const groupOccurrences = useMemo(
-    () => findGroupOccurrences(trees, groupNameById),
-    [trees, groupNameById],
+    () => findGroupOccurrences(trees, groupNameById).filter((occurrence) => !temporaryGroupIds.has(occurrence.groupId)),
+    [trees, groupNameById, temporaryGroupIds],
   );
 
   const groupForest = useMemo(() => {
@@ -616,57 +706,87 @@ export function ComboTreePage() {
       }
     });
 
+    // 同じ「用途」(NamedComboGroup.purpose)を持つグループは縦に積まず、1行に横並びで
+    // まとめる（用途未設定のグループはこれまで通り1グループ=1行）。用途限定の小さな
+    // グループが増えるほど画面が縦に肥大化する問題の解消策（2026-10-14ユーザー要望）
+    const rows: { purpose?: string; representatives: GroupOccurrence[] }[] = [];
+    const rowIndexByPurpose = new Map<string, number>();
     occurrencesByGroupId.forEach((occurrenceList) => {
       const [representative] = occurrenceList;
-      const viewRoot = representative.root;
-      // TreeBlockと同じ形に収めるための表示専用の合成データ。実際のcomboTreesには存在しない
-      const syntheticTree: ComboTree = {
-        id: `group-occurrence-${representative.memberIds[0]}`,
-        label: `${representative.groupName} ・ ${representative.treeLabel}`,
-        root: viewRoot,
-      };
+      const purpose = groupPurposeById.get(representative.groupId);
 
-      const nodeWidths: Record<string, number> = {};
-      collectNodeWidths(viewRoot, nodeWidths);
-      const layout = computeTreeLayout(viewRoot, collapsedSet, nodeHeights, TREE_LAYOUT_CONFIG, nodeWidths);
-
-      const columns: TaggedColumn[] = [];
-      const visit = (node: MoveNode, depth: number) => {
-        if (node.children.length === 0) return;
-        if (!isNodeExpanded(node, collapsedSet)) return;
-
-        columns.push({ parentId: node.id, nodes: node.children, depth, treeId: syntheticTree.id });
-        for (const child of node.children) {
-          visit(child, depth + 1);
+      if (purpose) {
+        const existingRowIndex = rowIndexByPurpose.get(purpose);
+        if (existingRowIndex !== undefined) {
+          rows[existingRowIndex].representatives.push(representative);
+          return;
         }
-      };
-      visit(viewRoot, 0);
+        rowIndexByPurpose.set(purpose, rows.length);
+      }
+      rows.push({ purpose, representatives: [representative] });
+    });
 
+    rows.forEach((row) => {
+      let cursorX = 0;
+      let rowHeight = 0;
       const offsetY = cursorY;
-      shiftPositions(layout.positions, offsetY).forEach((pos, id) => positions.set(id, pos));
-      layout.dropZones.forEach((dropZone) =>
-        dropZones.push({ ...dropZone, y: dropZone.y + offsetY, treeId: syntheticTree.id }),
-      );
-      buildParentMap(viewRoot).forEach((parentId, id) => parentOf.set(id, parentId));
 
-      blocks.push({
-        tree: syntheticTree,
-        viewRoot,
-        offsetY,
-        columns,
-        groupId: representative.groupId,
-        groupName: representative.groupName,
-        treeLabel: representative.treeLabel,
+      row.representatives.forEach((representative, indexInRow) => {
+        const viewRoot = representative.root;
+        // TreeBlockと同じ形に収めるための表示専用の合成データ。実際のcomboTreesには存在しない
+        const syntheticTree: ComboTree = {
+          id: `group-occurrence-${representative.memberIds[0]}`,
+          label: `${representative.groupName} ・ ${representative.treeLabel}`,
+          root: viewRoot,
+        };
+
+        const nodeWidths: Record<string, number> = {};
+        collectNodeWidths(viewRoot, nodeWidths, undefined, commandLookup);
+        const layout = computeTreeLayout(viewRoot, collapsedSet, nodeHeights, TREE_LAYOUT_CONFIG, nodeWidths);
+
+        const columns: TaggedColumn[] = [];
+        const visit = (node: MoveNode, depth: number) => {
+          if (node.children.length === 0) return;
+          if (!isNodeExpanded(node, collapsedSet)) return;
+
+          columns.push({ parentId: node.id, nodes: node.children, depth, treeId: syntheticTree.id });
+          for (const child of node.children) {
+            visit(child, depth + 1);
+          }
+        };
+        visit(viewRoot, 0);
+
+        const offsetX = cursorX;
+        shiftPositions(layout.positions, offsetY, offsetX).forEach((pos, id) => positions.set(id, pos));
+        layout.dropZones.forEach((dropZone) =>
+          dropZones.push({ ...dropZone, x: dropZone.x + offsetX, y: dropZone.y + offsetY, treeId: syntheticTree.id }),
+        );
+        buildParentMap(viewRoot).forEach((parentId, id) => parentOf.set(id, parentId));
+
+        blocks.push({
+          tree: syntheticTree,
+          viewRoot,
+          offsetY,
+          columns,
+          groupId: representative.groupId,
+          groupName: representative.groupName,
+          treeLabel: representative.treeLabel,
+          purpose: row.purpose,
+          isFirstInRow: indexInRow === 0,
+        });
+        rowHeight = Math.max(rowHeight, layout.height);
+        cursorX += layout.width + GROUP_ROW_GAP;
       });
-      maxWidth = Math.max(maxWidth, layout.width);
-      cursorY += layout.height + TREE_BLOCK_GAP;
+
+      maxWidth = Math.max(maxWidth, cursorX - GROUP_ROW_GAP);
+      cursorY += rowHeight + TREE_BLOCK_GAP;
     });
 
     const totalHeight = blocks.length > 0 ? cursorY - TREE_BLOCK_GAP : 0;
     const layout: TreeLayout = { positions, dropZones, width: maxWidth, height: totalHeight };
 
     return { blocks, layout, parentOf, columns: blocks.flatMap((block) => block.columns) };
-  }, [groupOccurrences, collapsedSet, nodeHeights]);
+  }, [groupOccurrences, groupPurposeById, collapsedSet, nodeHeights, commandLookup]);
 
   const activeForest = treeViewMode === 'group' ? groupForest : forest;
 
@@ -701,47 +821,95 @@ export function ComboTreePage() {
     );
   }
 
+  // 置き攻めモード: 木の中身（キャンバス・サイドドロワーの編集フォーム）だけをコンボと
+  // 入れ替える。ヘッダーの構成（ズームバー・サイドドロワー開閉ボタン等）やズーム/
+  // ドロワー開閉の状態は、コンボ表示と同じものをそのまま使い回す（2026-10-09ユーザー
+  // 指摘：ヘッダーの一部が別物になってしまっている。サイドドロワーなど基本的な画面は
+  // そのままで、木の中身だけが変わる見た目にしたい）。グループ表示・コピー/グループ化
+  // モード等コンボ専用の複雑な機能には触れないよう、JSX自体は早期returnで分けている
+  if (libraryMode === 'okizeme') {
+    return (
+      <div className="flex flex-col h-full overflow-hidden" style={{ background: 'var(--bg-base)' }}>
+        <Header
+          onLogoClick={goToCharacterSelect}
+          title={`${character.name} の置き攻め — ${character.okizemeTrees.length}本`}
+          character={character}
+          rightSlot={<LibraryModeTabs mode={libraryMode} onChange={setLibraryMode} />}
+          secondRowRightSlot={
+            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <ViewModeTabs mode={treeViewMode} onChange={handleTreeViewModeChange} />
+              <ComboDataListButton
+                active={treeViewMode === 'list'}
+                onClick={() => handleTreeViewModeChange('list')}
+              />
+              <CommandDisplayModeToggle active={commandDisplayMode} onToggle={toggleCommandDisplayMode} />
+              <DrawerToggleButton isOpen={isDrawerOpen} onToggle={() => setIsDrawerOpen((open) => !open)} />
+            </div>
+          }
+        />
+        <OkizemeTreeView
+          characterId={character.id}
+          okizemeTrees={character.okizemeTrees}
+          namedOkizemeGroups={character.namedOkizemeGroups}
+          isReadOnly={isReadOnly}
+          zoom={zoom}
+          isDrawerOpen={isDrawerOpen}
+        />
+        <FloatingZoomBar zoom={zoom} onChange={setZoom} />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col h-full overflow-hidden" style={{ background: 'var(--bg-base)' }}>
       <Header
         onLogoClick={goToCharacterSelect}
         title={
           treeViewMode === 'combo'
-            ? `${character.name} のコンボ — ${trees.length}本`
+            ? `${character.name} のコンボ`
             : treeViewMode === 'group'
               ? `${character.name} のグループ — ${groupOccurrences.length}箇所`
               : `${character.name} のコンボ評価一覧`
         }
         character={character}
+        // 「コンボ/置き攻め」の切り替えは、コンボ/グループタブの「グループ」を選んだ時だけ
+        // 1行目（パッチノート等と同じ高さ）に現れるようにする。最初から常に出しておく必要は
+        // ない、というユーザー指摘（2026-10-09）を受けての配置
+        rightSlot={
+          treeViewMode === 'group' ? <LibraryModeTabs mode={libraryMode} onChange={setLibraryMode} /> : undefined
+        }
         secondRowRightSlot={
           <div style={{ position: 'relative', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <ViewModeTabs mode={treeViewMode} onChange={handleTreeViewModeChange} />
-            <ZoomBar zoom={zoom} onChange={setZoom} />
-            {/* 使い方ガイドをもう一度行うためのボタン。ゲストを除きアカウント単位で
-                初回だけ自動的に誘導が始まり、以降はここから手動で再挑戦する
-                （2026-08-31ユーザー指定） */}
-            <button
-              type="button"
-              onClick={() => setIsTutorialResetConfirmOpen(true)}
-              title="使い方ガイドをもう一度行う"
-              style={{
-                height: 28,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                borderRadius: 9,
-                border: '1px solid var(--accent-green-border)',
-                background: 'var(--accent-green-bg)',
-                color: 'var(--accent-green-text)',
-                padding: '0 9px',
-                fontSize: 11,
-                fontWeight: 900,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              📘 チュートリアル
-            </button>
+            <ComboDataListButton
+              active={treeViewMode === 'list'}
+              onClick={() => handleTreeViewModeChange('list')}
+            />
+            <CommandDisplayModeToggle active={commandDisplayMode} onToggle={toggleCommandDisplayMode} />
+
+            {/* グループタブ内でのみ表示。複数のグループを統合するための選択モードを
+                切り替える（2026-11-05ユーザー要望） */}
+            {treeViewMode === 'group' && !isReadOnly && (
+              <button
+                type="button"
+                onClick={toggleGroupMergeSelectMode}
+                className={isGroupMergeSelectMode ? 'btn-primary' : 'btn-ghost'}
+                title="複数のグループを1つに統合して、新しいグループとして登録します"
+                style={{
+                  height: 28,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  borderRadius: 9,
+                  padding: '0 9px',
+                  fontSize: 11,
+                  fontWeight: 900,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {isGroupMergeSelectMode ? 'グループ選択中…' : 'グループを統合する'}
+              </button>
+            )}
 
             <button
               type="button"
@@ -843,9 +1011,12 @@ export function ComboTreePage() {
               onJumpTo={jumpToNodeInComboView}
             />
           ) : (treeViewMode === 'combo' ? trees.length === 0 : groupOccurrences.length === 0) ? (
-            <div className="flex flex-col items-center justify-center gap-4 h-full">
+            <div
+              className="flex flex-col items-center justify-center gap-4 h-full"
+              style={{ padding: '0 24px' }}
+            >
               <div className="text-6xl">🌳</div>
-              <p style={{ color: 'var(--text-secondary)' }}>
+              <p style={{ color: 'var(--text-secondary)', textAlign: 'center' }}>
                 {treeViewMode === 'combo'
                   ? 'まだコンボの木がありません。右のパネルから始動技を入力して作成しましょう。'
                   : 'まだ名前付きグループがありません。木の中で一本道を選んで「グループ化」すると、ここに一覧できます。'}
@@ -888,7 +1059,11 @@ export function ComboTreePage() {
                     onStartCopyFrom={copyGroupFromGroupView}
                     onJumpTo={jumpToNodeInComboView}
                     onRenameGroup={(groupId, name) => renameComboGroup(character.id, groupId, name)}
+                    onSetGroupPurpose={(groupId, purpose) => setComboGroupPurpose(character.id, groupId, purpose)}
+                    existingGroupPurposes={existingGroupPurposes}
                     onStartGroupSync={startGroupSyncFromGroupView}
+                    mergeSelectedIds={groupMergeSelectedSet}
+                    onToggleMergeSelect={isGroupMergeSelectMode ? toggleGroupMergeSelection : undefined}
                     isGuest={isReadOnly}
                   />
                 )}
@@ -1213,14 +1388,6 @@ export function ComboTreePage() {
           onFormulaOpened={() => setTutorialGuideStep('expandGroup')}
         />
 
-        <ConfirmDialog
-          isOpen={isTutorialResetConfirmOpen}
-          title="チュートリアルをもう一度行いますか？"
-          message="あなたがこのページにて作成したものはリセットされます。"
-          onConfirm={handleConfirmTutorialRestart}
-          onCancel={() => setIsTutorialResetConfirmOpen(false)}
-        />
-
         {/* ガイド開始前の導入。手順だけでなく「このツールが何をするものか」を先に一言説明する
             （2026-08-30ユーザー要望）。「はじめる」を押すと①ドロワーを開く誘導へ進む */}
         {character.id === TUTORIAL_CHARACTER_ID && tutorialGuideStep === 'intro' && (
@@ -1389,6 +1556,14 @@ export function ComboTreePage() {
       </div>
 
       <NodeDragGhost />
+      <FloatingZoomBar zoom={zoom} onChange={setZoom} />
+      {treeViewMode === 'group' && !isReadOnly && isGroupMergeSelectMode && (
+        <GroupMergeBar
+          selectedCount={groupMergeSelectedIds.length}
+          onConfirm={confirmGroupMergeFromGroupView}
+          onCancel={toggleGroupMergeSelectMode}
+        />
+      )}
     </div>
   );
 }
@@ -1489,9 +1664,9 @@ function TreeBlockHeader({
             className="btn-icon"
             onClick={startEditingLabel}
             title="ラベルを変更"
-            style={{ width: 18, height: 18, fontSize: 10 }}
+            style={{ width: 22, height: 22 }}
           >
-            ✏️
+            <PencilIcon size={13} />
           </button>
         )}
 
@@ -1501,7 +1676,7 @@ function TreeBlockHeader({
             className="btn-icon"
             onClick={() => (isEditingStarters ? setIsEditingStarters(false) : startEditingStarters())}
             title="対象の始動技一覧を編集"
-            style={{ width: 18, height: 18, fontSize: 10 }}
+            style={{ width: 22, height: 22, fontSize: 13 }}
           >
             🔀
           </button>
@@ -1520,9 +1695,9 @@ function TreeBlockHeader({
             className="btn-icon"
             onClick={onDelete}
             title="この木を削除"
-            style={{ width: 18, height: 18 }}
+            style={{ width: 22, height: 22 }}
           >
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
             </svg>
@@ -1623,12 +1798,189 @@ function ReorderButton({
       onClick={onClick}
       disabled={!onClick}
       title={title}
-      style={{ width: 18, height: 18, opacity: onClick ? 1 : 0.3 }}
+      style={{ width: 22, height: 22, opacity: onClick ? 1 : 0.3 }}
     >
-      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
         {direction === 'up' ? <polyline points="18,15 12,9 6,15" /> : <polyline points="6,9 12,15 18,9" />}
       </svg>
     </button>
+  );
+}
+
+// ────────────────────────────────────────────────────────────
+// コンボ木のノード表示（技名 ⇔ コマンド表記）切替ボタン。アプリ全体で1つの設定
+// （store.commandDisplayMode）を切り替えるだけで、各ノード側（MoveNodeCircle）が
+// 自分で技名からコマンドを解決する（2026-10-31ユーザー要望：専門用語の多い技名
+// ではなく、矢印＋色付きボタンのコマンド表記だけでコンボを読めるようにしたい）。
+// 一時的に「⋯」メニューへまとめていたが、チュートリアルほど使用頻度の低い機能では
+// ないという指摘を受け、常時表示のボタンに戻した（整理は改めて行う。
+// 2026-11-05ユーザー指摘）
+// ────────────────────────────────────────────────────────────
+
+function CommandDisplayModeToggle({ active, onToggle }: { active: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      className={active ? 'btn-primary' : 'btn-ghost'}
+      title="技名 / コマンド表記の切り替え（コマンド未登録の技は技名のまま表示されます）"
+      style={{
+        height: 28,
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 5,
+        borderRadius: 9,
+        padding: '0 9px',
+        fontSize: 11,
+        fontWeight: 900,
+        cursor: 'pointer',
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {active ? '🎮 コマンド表記' : '🔤 技名表記'}
+    </button>
+  );
+}
+
+// ────────────────────────────────────────────────────────────
+// ズームバーをキャンバスの右下に常時浮かせて表示する。ヘッダーのタブ/メニューとは
+// 性質が違う「キャンバス自体の操作」のため、GoogleマップやFigmaのようにキャンバスの
+// 手前に常時浮かぶ位置へ移した（2026-11-01ユーザー指摘：ヘッダーに置くのは中途半端で、
+// 木より手前に常に見えている右下あたりの方が自然）。position:fixedなので、キャンバスを
+// スクロール/パンしても画面上の位置は動かない
+// ────────────────────────────────────────────────────────────
+
+function FloatingZoomBar({
+  zoom,
+  onChange,
+}: {
+  zoom: number;
+  onChange: (zoom: number) => void;
+}) {
+  return (
+    <div style={{ position: 'fixed', bottom: 16, right: 16, zIndex: 40, filter: 'drop-shadow(0 6px 16px rgba(0, 0, 0, 0.35))' }}>
+      <ZoomBar zoom={zoom} onChange={onChange} />
+    </div>
+  );
+}
+
+// ────────────────────────────────────────────────────────────
+// グループ画面で複数のグループ（の出現箇所）を選んで統合するための確認バー。右下の
+// ズームバーのすぐ上に常時浮かべて表示する（2026-11-05ユーザー要望：SA1/SA2/SA3のように
+// 別々に作った複数のグループを、1つの折りたたみピルとして呼び出せるようにしたい）。
+// 「これで統合」を押すまでは件数表示のみ、押した後は名前入力・再利用可否の確認に進む
+// 2段階の流れにしている
+// ────────────────────────────────────────────────────────────
+
+function GroupMergeBar({
+  selectedCount,
+  onConfirm,
+  onCancel,
+}: {
+  selectedCount: number;
+  onConfirm: (name: string, isReusable: boolean) => void;
+  onCancel: () => void;
+}) {
+  const [step, setStep] = useState<'select' | 'name'>('select');
+  const [name, setName] = useState('');
+  const [isReusable, setIsReusable] = useState(true);
+
+  const handleConfirm = () => {
+    if (!name.trim()) return;
+    onConfirm(name, isReusable);
+    setStep('select');
+    setName('');
+    setIsReusable(true);
+  };
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        bottom: 56,
+        right: 16,
+        zIndex: 40,
+        display: 'grid',
+        gap: 6,
+        padding: '8px 10px',
+        borderRadius: 12,
+        background: 'rgba(15, 23, 42, 0.92)',
+        border: '1px solid rgba(148, 163, 184, 0.3)',
+        filter: 'drop-shadow(0 6px 16px rgba(0, 0, 0, 0.35))',
+        minWidth: 200,
+      }}
+    >
+      {step === 'select' ? (
+        <>
+          <span style={{ fontSize: 12, fontWeight: 800, color: '#e5e7eb', whiteSpace: 'nowrap' }}>
+            {selectedCount}件のグループを選択中
+          </span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={selectedCount < 2}
+              onClick={() => setStep('name')}
+              style={{ flex: 1, fontSize: 12, padding: '4px 10px', whiteSpace: 'nowrap' }}
+              title={selectedCount < 2 ? 'あと1件以上選んでください' : '選んだグループを統合します'}
+            >
+              これで統合
+            </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={onCancel}
+              style={{ fontSize: 12, padding: '4px 10px', whiteSpace: 'nowrap' }}
+            >
+              キャンセル
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <input
+            type="text"
+            className="input-field"
+            autoFocus
+            placeholder="統合後の新しいグループ名"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') handleConfirm();
+              if (event.key === 'Escape') setStep('select');
+            }}
+            style={{ fontSize: 12, padding: '4px 8px' }}
+          />
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: '#e5e7eb' }}>
+            <input
+              type="checkbox"
+              checked={isReusable}
+              onChange={(event) => setIsReusable(event.target.checked)}
+            />
+            今後も使うグループとして登録する（オフ＝今回限り。グループ一覧には出てきません）
+          </label>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={!name.trim()}
+              onClick={handleConfirm}
+              style={{ flex: 1, fontSize: 12, padding: '4px 10px', whiteSpace: 'nowrap' }}
+            >
+              確定してコピー
+            </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => setStep('select')}
+              style={{ fontSize: 12, padding: '4px 10px', whiteSpace: 'nowrap' }}
+            >
+              戻る
+            </button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -1732,6 +2084,65 @@ function ZoomBar({
 // コンボ/グループ表示モード切り替えタブ
 // ────────────────────────────────────────────────────────────
 
+/** 「コンボ」か「置き攻め」かのデータセット切り替え。見た目はViewModeTabsと揃えている */
+function LibraryModeTabs({
+  mode,
+  onChange,
+}: {
+  mode: 'combo' | 'okizeme';
+  onChange: (mode: 'combo' | 'okizeme') => void;
+}) {
+  return (
+    <div
+      className="flex-shrink-0 flex items-center"
+      style={{
+        height: 32,
+        padding: 3,
+        gap: 2,
+        borderRadius: 11,
+        background: 'rgba(15, 23, 42, 0.85)',
+        border: '1px solid rgba(148, 163, 184, 0.2)',
+      }}
+    >
+      <ViewModeTabButton label="コンボ" active={mode === 'combo'} onClick={() => onChange('combo')} />
+      <ViewModeTabButton label="置き攻め" active={mode === 'okizeme'} onClick={() => onChange('okizeme')} />
+    </div>
+  );
+}
+
+/**
+ * サイドドロワー開閉ボタン。コンボ画面の同等ボタン（チュートリアル誘導と絡んでいる）から
+ * 見た目だけを切り出した汎用版。置き攻めモードのヘッダーで使う
+ * （2026-10-09ユーザー指摘：ヘッダーの一部が別物になってしまっている）
+ */
+function DrawerToggleButton({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      title={isOpen ? 'サイドドロワーを閉じる' : 'サイドドロワーを開く'}
+      style={{
+        flexShrink: 0,
+        width: 30,
+        height: 28,
+        borderRadius: 9,
+        border: 'none',
+        background: 'var(--accent)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        cursor: 'pointer',
+      }}
+    >
+      <svg width="16" height="12" viewBox="0 0 16 12" fill="none" aria-hidden="true">
+        <rect x="0" y="0" width="16" height="2" rx="1" fill="#fff" />
+        <rect x="0" y="5" width="16" height="2" rx="1" fill="#fff" />
+        <rect x="0" y="10" width="16" height="2" rx="1" fill="#fff" />
+      </svg>
+    </button>
+  );
+}
+
 function ViewModeTabs({
   mode,
   onChange,
@@ -1753,8 +2164,35 @@ function ViewModeTabs({
     >
       <ViewModeTabButton label="コンボ" active={mode === 'combo'} onClick={() => onChange('combo')} />
       <ViewModeTabButton label="グループ" active={mode === 'group'} onClick={() => onChange('group')} />
-      <ViewModeTabButton label="一覧" active={mode === 'list'} onClick={() => onChange('list')} />
     </div>
+  );
+}
+
+// 「一覧」（実体はダメージ・ゲージ等のコンボ評価データの集計表）は、木の表示モードとは
+// 性質が違う別画面のため、上のコンボ/グループの2択タブからは外し、見ただけで中身が
+// 分かる単独ボタンにした（2026-11-05ユーザー指摘：ホバー説明に頼らず、名称自体で
+// 分かりやすくするべき。「ダメージ一覧」ではなくゲージ等も扱うため「コンボデータ一覧」とする）
+function ComboDataListButton({ active, onClick }: { active: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={active ? 'btn-primary' : 'btn-ghost'}
+      style={{
+        height: 28,
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 5,
+        borderRadius: 9,
+        padding: '0 9px',
+        fontSize: 11,
+        fontWeight: 900,
+        cursor: 'pointer',
+        whiteSpace: 'nowrap',
+      }}
+    >
+      📊 コンボデータ一覧
+    </button>
   );
 }
 
@@ -1797,6 +2235,9 @@ type GroupTreeBlock = TreeBlock & {
   groupId: string;
   groupName: string;
   treeLabel: string;
+  // 同じ用途のグループをまとめた行の見出し表示に使う（2026-10-14ユーザー要望）
+  purpose?: string;
+  isFirstInRow: boolean;
 };
 
 type GroupForestLike = {
@@ -1815,7 +2256,11 @@ function GroupOverviewContent({
   onStartCopyFrom,
   onJumpTo,
   onRenameGroup,
+  onSetGroupPurpose,
+  existingGroupPurposes,
   onStartGroupSync,
+  mergeSelectedIds,
+  onToggleMergeSelect,
   isGuest,
 }: {
   groupForest: GroupForestLike;
@@ -1827,7 +2272,12 @@ function GroupOverviewContent({
   onStartCopyFrom: (nodeId: string) => void;
   onJumpTo: (nodeId: string) => void;
   onRenameGroup: (groupId: string, name: string) => void;
+  onSetGroupPurpose: (groupId: string, purpose: string) => void;
+  existingGroupPurposes: string[];
   onStartGroupSync: (nodeId: string) => void;
+  mergeSelectedIds: Set<string>;
+  // 未指定（統合の選択モード中でない時、またはゲスト等）ならチェックボックス自体を出さない
+  onToggleMergeSelect?: (nodeId: string) => void;
   isGuest: boolean;
 }) {
   return (
@@ -1847,15 +2297,39 @@ function GroupOverviewContent({
 
         return (
           <div key={block.tree.id}>
+            {/* 同じ用途のグループを横並びでまとめた行の見出し。行内の先頭ブロックにのみ
+                1回だけ出す（2026-10-14ユーザー要望） */}
+            {block.isFirstInRow && block.purpose && (
+              <div
+                style={{
+                  position: 'absolute',
+                  left: CANVAS_PADDING,
+                  top: CANVAS_PADDING + block.offsetY - 54,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                🏷️ {block.purpose}
+              </div>
+            )}
+
             <GroupOccurrenceHeader
               groupName={block.groupName}
               treeLabel={block.treeLabel}
+              purpose={block.purpose}
+              existingPurposes={existingGroupPurposes}
               x={rootPos.x}
               offsetY={block.offsetY}
               onStartCopy={() => onStartCopyFrom(rootId)}
               onJump={() => onJumpTo(rootId)}
               onRename={!isGuest ? (name) => onRenameGroup(block.groupId, name) : undefined}
+              onSetPurpose={!isGuest ? (purpose) => onSetGroupPurpose(block.groupId, purpose) : undefined}
               onSync={!isGuest ? () => onStartGroupSync(rootId) : undefined}
+              isSelectedForMerge={mergeSelectedIds.has(rootId)}
+              onToggleMergeSelect={
+                !isGuest && onToggleMergeSelect ? () => onToggleMergeSelect(rootId) : undefined
+              }
             />
 
             <div
@@ -1874,6 +2348,7 @@ function GroupOverviewContent({
                 isSelected={selectedNodeId === rootId}
                 onClick={() => onSelectNode(rootId)}
                 isExpanded={isNodeExpanded(block.viewRoot, collapsedSet)}
+                displayLabelOverride={block.groupName}
                 onToggleExpand={
                   block.viewRoot.children.length > 1 ? () => onToggleExpand(rootId) : undefined
                 }
@@ -1920,26 +2395,43 @@ function GroupOverviewContent({
 function GroupOccurrenceHeader({
   groupName,
   treeLabel,
+  purpose,
+  existingPurposes,
   x,
   offsetY,
   onStartCopy,
   onJump,
   onRename,
+  onSetPurpose,
   onSync,
+  isSelectedForMerge,
+  onToggleMergeSelect,
 }: {
   groupName: string;
   treeLabel: string;
+  // 未設定なら単独行、設定済みなら同じ値を持つグループと横並びの1行にまとまる
+  purpose?: string;
+  // 用途入力時のサジェスト候補（同じキャラの他グループがすでに使っている用途の一覧）
+  existingPurposes: string[];
   x: number;
   offsetY: number;
   onStartCopy: () => void;
   onJump: () => void;
   // 未指定（ゲスト等）なら編集アイコン自体を出さない
   onRename?: (name: string) => void;
+  // 未指定（ゲスト等）なら用途編集アイコン自体を出さない
+  onSetPurpose?: (purpose: string) => void;
   // 未指定（ゲスト等）なら一括反映アイコン自体を出さない
   onSync?: () => void;
+  isSelectedForMerge: boolean;
+  // 未指定（ゲスト等）ならチェックボックス自体を出さない
+  onToggleMergeSelect?: () => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [draftName, setDraftName] = useState(groupName);
+  const [isEditingPurpose, setIsEditingPurpose] = useState(false);
+  const [draftPurpose, setDraftPurpose] = useState(purpose ?? '');
+  const purposeSuggestionsId = useId();
 
   const startEditing = () => {
     setDraftName(groupName);
@@ -1950,6 +2442,18 @@ function GroupOccurrenceHeader({
     setIsEditing(false);
     if (draftName.trim() && draftName.trim() !== groupName) {
       onRename?.(draftName.trim());
+    }
+  };
+
+  const startEditingPurpose = () => {
+    setDraftPurpose(purpose ?? '');
+    setIsEditingPurpose(true);
+  };
+
+  const commitEditingPurpose = () => {
+    setIsEditingPurpose(false);
+    if (draftPurpose.trim() !== (purpose ?? '')) {
+      onSetPurpose?.(draftPurpose.trim());
     }
   };
 
@@ -1964,8 +2468,13 @@ function GroupOccurrenceHeader({
         gap: 8,
         whiteSpace: 'nowrap',
       }}
+      // グループ名自体はこのすぐ下のノードに表示されるようになったため、ここでは
+      // アイコンだけを置く。どのツリーの出現箇所かはこのtitleでホバー確認できるようにする
+      // （2026-10-14ユーザー要望：親ノードの表示をグループ名に差し替えたことに伴い、
+      // 直前まであったここの文字ラベルは重複表示になるため廃止した）
+      title={`${groupName}（${treeLabel}）`}
     >
-      {isEditing ? (
+      {isEditing && (
         <input
           type="text"
           className="input-field"
@@ -1979,16 +2488,6 @@ function GroupOccurrenceHeader({
           }}
           style={{ fontSize: 14, fontWeight: 800, padding: '2px 6px', width: 160 }}
         />
-      ) : (
-        // 末尾に元のツリーラベル(treeLabel)を付けていたのをやめ、グループ名だけを表示する
-        // （2026-08-28ユーザー指摘：グループを作成した親ノードの名前が不要に付いている）。
-        // どのツリーの出現箇所かはtitleでホバー確認できるようにしておく
-        <span
-          style={{ fontWeight: 800, fontSize: 14, color: 'var(--text-primary)' }}
-          title={`${groupName}（${treeLabel}）`}
-        >
-          {applyManualLineBreaks(groupName)}
-        </span>
       )}
 
       {onRename && !isEditing && (
@@ -1997,9 +2496,50 @@ function GroupOccurrenceHeader({
           className="btn-icon"
           onClick={startEditing}
           title="グループ名を変更"
-          style={{ width: 20, height: 20, fontSize: 11 }}
+          style={{ width: 20, height: 20 }}
         >
-          ✏️
+          <PencilIcon size={11} />
+        </button>
+      )}
+
+      {isEditingPurpose && (
+        <>
+          <input
+            type="text"
+            list={purposeSuggestionsId}
+            className="input-field"
+            autoFocus
+            placeholder="用途（空にすると解除）"
+            value={draftPurpose}
+            onChange={(event) => setDraftPurpose(event.target.value)}
+            onBlur={commitEditingPurpose}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') commitEditingPurpose();
+              if (event.key === 'Escape') setIsEditingPurpose(false);
+            }}
+            style={{ fontSize: 12, fontWeight: 700, padding: '2px 6px', width: 140 }}
+          />
+          <datalist id={purposeSuggestionsId}>
+            {existingPurposes.map((candidate) => (
+              <option key={candidate} value={candidate} />
+            ))}
+          </datalist>
+        </>
+      )}
+
+      {onSetPurpose && !isEditingPurpose && (
+        <button
+          type="button"
+          className="btn-icon"
+          onClick={startEditingPurpose}
+          title={
+            purpose
+              ? `用途を変更（現在: ${purpose}。同じ用途のグループは横並びの1ブロックにまとまります）`
+              : '用途を設定（同じ用途を持つグループ同士は横並びの1ブロックにまとまります）'
+          }
+          style={{ width: 20, height: 20, fontSize: 11, opacity: purpose ? 1 : 0.5 }}
+        >
+          🏷️
         </button>
       )}
 
@@ -2008,11 +2548,21 @@ function GroupOccurrenceHeader({
           type="button"
           className="btn-icon"
           onClick={onSync}
-          title="このグループを編集して他の出現箇所へ一括反映（コンボ表示モードへ切り替わります）"
+          title="このグループを編集して他の出現箇所へ一括反映（サイドドロワーが開きます）"
           style={{ width: 20, height: 20, fontSize: 11 }}
         >
           🔁
         </button>
+      )}
+
+      {onToggleMergeSelect && (
+        <input
+          type="checkbox"
+          checked={isSelectedForMerge}
+          onChange={onToggleMergeSelect}
+          title="複数のグループを統合して、新しい1つのグループとして登録する時の選択に使います"
+          style={{ width: 14, height: 14, cursor: 'pointer' }}
+        />
       )}
 
       <button

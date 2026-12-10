@@ -1,10 +1,11 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { useAppStore, migrateLegacyCharacter } from './store';
-import type { Character, ComboTree, MoveNode } from './types';
+import type { Character, ComboTree, MoveNode, OkizemeNode } from './types';
 import { createInitialCharacterRoster } from './data/characterRoster';
 import { buildGroupView } from './lib/tree';
 import { findNodeInComboTrees } from './utils/comboTreeSearch';
 import { TUTORIAL_CHARACTER_ID, createTutorialCharacter } from './data/tutorialCharacter';
+import { DEFAULT_BRANCH_STATS } from './utils/branchStatsDefaults';
 
 function getCharacter(id: string): Character {
   const character = useAppStore.getState().characters.find((c) => c.id === id);
@@ -110,6 +111,73 @@ describe('migrateLegacyCharacter（保存済みデータの読み込み時スキ
     expect(branchStats.isOpponentDGaugeChipAutoSynced).toBe(true); // 未入力なので自動追従のまま
     expect(branchStats.isDGaugeChangeAutoSynced).toBe(true);
     expect(branchStats.isSaGaugeGainAutoSynced).toBe(true);
+  });
+
+  it('旧canOkizeme（起き攻め可能）がtrueの旧データも、意味が反転したokizemeUnavailable（置き攻め不可）へは引き継がずfalse（デフォルト）になる。isThrowRange（投げ間合い）は読み捨てる（2026-10-09の仕様変更）', () => {
+    const legacyRoot = {
+      id: 'root',
+      moveName: '中攻撃',
+      attributes: [],
+      specialNote: '',
+      createdBy: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      children: [],
+      // isThrowRange/canOkizeme廃止前の旧branchStats。canOkizeme: trueのまま単純に
+      // okizemeUnavailableへ流用すると「可能」が「不可」に意味反転してしまうため、
+      // 引き継がずデフォルト値(false)になることを確認する
+      branchStats: { isThrowRange: true, canOkizeme: true },
+    } as unknown as MoveNode;
+    const character = makeMinimalCharacter([{ id: 't1', label: '中攻撃', root: legacyRoot }]);
+
+    const migrated = migrateLegacyCharacter(character);
+    const branchStats = migrated.comboTrees[0].root.branchStats!;
+
+    expect(branchStats.okizemeUnavailable).toBe(false);
+    expect(branchStats).not.toHaveProperty('isThrowRange');
+  });
+
+  it('isOkizemeFromLibrary/linkedOkizemeNodeRefを持たない旧データは、false/nullのデフォルト（＝従来通りの「特別」扱い）に補正される（2026-10-09追加）', () => {
+    const legacyRoot = {
+      id: 'root',
+      moveName: '中攻撃',
+      attributes: [],
+      specialNote: '',
+      createdBy: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      children: [],
+      branchStats: { damage: 1000 }, // isOkizemeFromLibrary/linkedOkizemeNodeRefを一切持たない旧データ
+    } as unknown as MoveNode;
+    const character = makeMinimalCharacter([{ id: 't1', label: '中攻撃', root: legacyRoot }]);
+
+    const migrated = migrateLegacyCharacter(character);
+    const branchStats = migrated.comboTrees[0].root.branchStats!;
+
+    expect(branchStats.isOkizemeFromLibrary).toBe(false);
+    expect(branchStats.linkedOkizemeNodeRef).toBeNull();
+  });
+
+  it('isOkizemeFromLibrary/linkedOkizemeNodeRefを既に持つデータはそのまま通す', () => {
+    const legacyRoot = {
+      id: 'root',
+      moveName: '中攻撃',
+      attributes: [],
+      specialNote: '',
+      createdBy: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      children: [],
+      branchStats: {
+        damage: 1000,
+        isOkizemeFromLibrary: true,
+        linkedOkizemeNodeRef: { treeId: 'tree1', nodeId: 'node1' },
+      },
+    } as unknown as MoveNode;
+    const character = makeMinimalCharacter([{ id: 't1', label: '中攻撃', root: legacyRoot }]);
+
+    const migrated = migrateLegacyCharacter(character);
+    const branchStats = migrated.comboTrees[0].root.branchStats!;
+
+    expect(branchStats.isOkizemeFromLibrary).toBe(true);
+    expect(branchStats.linkedOkizemeNodeRef).toEqual({ treeId: 'tree1', nodeId: 'node1' });
   });
 });
 
@@ -361,6 +429,37 @@ describe('生ラッシュ/キャンセルラッシュに続く技への「ラッ
     const tree = getCharacter(characterId).comboTrees.find((t) => t.id === treeId)!;
     expect(findNodeByMoveName(tree.root, 'SA3').attributes).toEqual([]);
     expect(findNodeByMoveName(tree.root, 'CA').attributes).toEqual([]);
+  });
+
+  it('renameMoveDefinition: 木に焼き込まれたノード名（強度プレフィックス付き）も新しい技名に置き換わる', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const store = useAppStore.getState();
+    const moveId = store.addMoveDefinition(characterId, 'special', '大儀の巨腕');
+    const treeId = store.createComboTree(characterId, '2中K始動');
+    const rootId = getCharacter(characterId).comboTrees.find((t) => t.id === treeId)!.root.id;
+    store.addChildNode(characterId, treeId, rootId, '弱大儀の巨腕');
+
+    store.renameMoveDefinition(characterId, moveId, '大義の巨腕');
+
+    const character = getCharacter(characterId);
+    expect(character.moveList.find((m) => m.id === moveId)!.name).toBe('大義の巨腕');
+    const tree = character.comboTrees.find((t) => t.id === treeId)!;
+    expect(findNodeByMoveName(tree.root, '弱大義の巨腕')).toBeTruthy();
+  });
+
+  it('renameMoveDefinition: 他の技のrequiredPrecedingMoveNameが旧名を参照していた場合も新名に更新される', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const store = useAppStore.getState();
+    const baseMoveId = store.addMoveDefinition(characterId, 'special', '大儀の巨腕');
+    const followUpId = store.addMoveDefinition(characterId, 'special', '追撃');
+    store.setMoveDefinitionRequiredPrecedingMoveName(characterId, followUpId, '大儀の巨腕');
+
+    store.renameMoveDefinition(characterId, baseMoveId, '大義の巨腕');
+
+    const character = getCharacter(characterId);
+    expect(character.moveList.find((m) => m.id === followUpId)!.requiredPrecedingMoveName).toBe(
+      '大義の巨腕',
+    );
   });
 
   it('setNodeAttributes: SAノードへ手動でrush属性を設定しようとしても除去される', () => {
@@ -1072,12 +1171,13 @@ describe('一致箇所への一括反映機能', () => {
       saGaugeRating: null,
       carryRating: null,
       okizemeRating: null,
+      isOkizemeFromLibrary: false,
+      linkedOkizemeNodeRef: null,
       difficultyRating: null,
       overallRating: null,
       isOverallRatingAutoSynced: true,
       plusFrame: null,
-      isThrowRange: false,
-      canOkizeme: false,
+      okizemeUnavailable: false,
       isFavorite: false,
       startHitCondition: null,
       isJustParryStart: false,
@@ -1220,6 +1320,7 @@ describe('技データベース（moveStatsDatabase）', () => {
           minDamageGuaranteePercent: null,
           dGaugeGainDuringRush: null,
           cancelType: null,
+          cancelableSuperArts: [],
         },
       ],
       cancelableSuperArtNames: [],
@@ -1237,9 +1338,9 @@ describe('技データベース（moveStatsDatabase）', () => {
     useAppStore.getState().setMoveStats(char.id, '中K', {
       isMultiHit: true,
       hits: [
-        { damage: 200, modifier: '', dGaugeGain: null, saGaugeGain: null, dGaugeChip: null, dGaugeChipPunishCounter: null, minDamageGuaranteePercent: null, dGaugeGainDuringRush: null, cancelType: null },
-        { damage: 200, modifier: '', dGaugeGain: null, saGaugeGain: null, dGaugeChip: null, dGaugeChipPunishCounter: null, minDamageGuaranteePercent: null, dGaugeGainDuringRush: null, cancelType: null },
-        { damage: 400, modifier: '', dGaugeGain: null, saGaugeGain: null, dGaugeChip: null, dGaugeChipPunishCounter: null, minDamageGuaranteePercent: null, dGaugeGainDuringRush: null, cancelType: null },
+        { damage: 200, modifier: '', dGaugeGain: null, saGaugeGain: null, dGaugeChip: null, dGaugeChipPunishCounter: null, minDamageGuaranteePercent: null, dGaugeGainDuringRush: null, cancelType: null, cancelableSuperArts: [] },
+        { damage: 200, modifier: '', dGaugeGain: null, saGaugeGain: null, dGaugeChip: null, dGaugeChipPunishCounter: null, minDamageGuaranteePercent: null, dGaugeGainDuringRush: null, cancelType: null, cancelableSuperArts: [] },
+        { damage: 400, modifier: '', dGaugeGain: null, saGaugeGain: null, dGaugeChip: null, dGaugeChipPunishCounter: null, minDamageGuaranteePercent: null, dGaugeGainDuringRush: null, cancelType: null, cancelableSuperArts: [] },
       ],
       cancelableSuperArtNames: [],
       sharesModifierAcrossHits: false,
@@ -1281,6 +1382,7 @@ describe('技データベース（moveStatsDatabase）', () => {
           minDamageGuaranteePercent: null,
           dGaugeGainDuringRush: null,
           cancelType: null,
+          cancelableSuperArts: [],
         },
       ],
       cancelableSuperArtNames: [],
@@ -1323,6 +1425,7 @@ describe('技データベース（moveStatsDatabase）', () => {
           minDamageGuaranteePercent: null,
           dGaugeGainDuringRush: null,
           cancelType: null,
+          cancelableSuperArts: [],
         },
       ],
       cancelableSuperArtNames: [],
@@ -1432,5 +1535,432 @@ describe('moveNode（兄弟内での入れ替え。SideDrawerPanelの「上/下�
 
     const root = getCharacter(target.id).comboTrees[0].root;
     expect(root.children.map((c) => c.id)).toEqual(['b', 'a']);
+  });
+});
+
+describe('置き攻め木（okizemeTrees）CRUD', () => {
+  beforeEach(() => {
+    useAppStore.setState({ characters: createInitialCharacterRoster() });
+  });
+
+  it('createOkizemeTreeで木が作られ、ルートノードはlabel・既定のstatsを持つ', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const treeId = useAppStore.getState().createOkizemeTree(characterId, '後ろ投げ');
+
+    const tree = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!;
+    expect(tree.label).toBe('後ろ投げ');
+    expect(tree.root.label).toBe('後ろ投げ');
+    expect(tree.root.stats).toEqual({ position: null, frameRatings: [] });
+    expect(tree.root.children).toEqual([]);
+  });
+
+  it('空白だけのラベルは「無題の木」にフォールバックする', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const treeId = useAppStore.getState().createOkizemeTree(characterId, '   ');
+    const tree = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!;
+    expect(tree.label).toBe('無題の木');
+  });
+
+  it('addOkizemeChildNodeで子ノードが追加され、deleteOkizemeNodeで子孫ごと削除される', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const treeId = useAppStore.getState().createOkizemeTree(characterId, '後ろ投げ');
+    const rootId = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root.id;
+
+    const childId = useAppStore.getState().addOkizemeChildNode(characterId, treeId, rootId, '投げ');
+    const grandchildId = useAppStore
+      .getState()
+      .addOkizemeChildNode(characterId, treeId, childId, '中足払い重ね');
+
+    let root = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root;
+    expect(root.children).toHaveLength(1);
+    expect(root.children[0].id).toBe(childId);
+    expect(root.children[0].children[0].id).toBe(grandchildId);
+
+    useAppStore.getState().deleteOkizemeNode(characterId, treeId, childId);
+    root = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root;
+    expect(root.children).toEqual([]); // 子孫(grandchild)も一緒に消える
+  });
+
+  it('updateOkizemeNodeStatsでフレーム帯ごとの評価・位置をまとめて更新できる', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const treeId = useAppStore.getState().createOkizemeTree(characterId, '後ろ投げ');
+    const rootId = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root.id;
+
+    useAppStore.getState().updateOkizemeNodeStats(characterId, treeId, rootId, {
+      position: 'corner',
+      frameRatings: [
+        { minFrame: 12, maxFrame: 12, rating: 5 },
+        { minFrame: 7, maxFrame: 9, rating: 3 },
+      ],
+    });
+
+    const root = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root;
+    expect(root.stats).toEqual({
+      position: 'corner',
+      frameRatings: [
+        { minFrame: 12, maxFrame: 12, rating: 5 },
+        { minFrame: 7, maxFrame: 9, rating: 3 },
+      ],
+    });
+  });
+
+  it('updateOkizemeNodeLabel/updateOkizemeNodeSpecialNoteでラベル・メモを更新できる', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const treeId = useAppStore.getState().createOkizemeTree(characterId, '後ろ投げ');
+    const rootId = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root.id;
+
+    useAppStore.getState().updateOkizemeNodeLabel(characterId, treeId, rootId, '前投げ');
+    useAppStore.getState().updateOkizemeNodeSpecialNote(characterId, treeId, rootId, '画面端限定');
+
+    const root = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root;
+    expect(root.label).toBe('前投げ');
+    expect(root.specialNote).toBe('画面端限定');
+  });
+
+  it('moveOkizemeTreeで木の並び順を入れ替えられる', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const treeAId = useAppStore.getState().createOkizemeTree(characterId, '木A');
+    const treeBId = useAppStore.getState().createOkizemeTree(characterId, '木B');
+
+    useAppStore.getState().moveOkizemeTree(characterId, treeBId, 'up');
+
+    const trees = getCharacter(characterId).okizemeTrees;
+    expect(trees.map((t) => t.id)).toEqual([treeBId, treeAId]);
+  });
+
+  it('deleteOkizemeTreeで木が削除され、選択中ノードがその木に属していれば選択解除される', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const treeId = useAppStore.getState().createOkizemeTree(characterId, '後ろ投げ');
+    const rootId = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root.id;
+
+    useAppStore.getState().selectNode(rootId);
+    useAppStore.getState().deleteOkizemeTree(characterId, treeId);
+
+    expect(getCharacter(characterId).okizemeTrees).toEqual([]);
+    expect(useAppStore.getState().selectedNodeId).toBeNull();
+  });
+
+  it('migrateLegacyCharacter: okizemeTreesが無い旧データでも空配列に補われる（クラッシュしない）', () => {
+    const legacy = {
+      id: 'c1',
+      name: 'テスト',
+      moveList: [],
+      comboTrees: [],
+      namedComboGroups: [],
+      // okizemeTrees自体が欠けている旧データを模す
+    } as unknown as Parameters<typeof migrateLegacyCharacter>[0];
+
+    const migrated = migrateLegacyCharacter(legacy);
+    expect(migrated.okizemeTrees).toEqual([]);
+  });
+
+  it('migrateLegacyCharacter: OkizemeStats旧形式（requiredPlusFrame単一値+evaluationRating）は、1件の帯（min=max=その値）へ移行する（2026-10-13の範囲対応）', () => {
+    const legacyRoot = {
+      id: 'root',
+      label: '後ろ投げ',
+      specialNote: '',
+      createdBy: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      children: [],
+      stats: { requiredPlusFrame: 5, position: 'corner', evaluationRating: 4 }, // 旧形式
+    } as unknown as OkizemeNode;
+    const character = {
+      id: 'c1',
+      name: 'テスト',
+      moveList: [],
+      namedComboGroups: [],
+      comboTrees: [],
+      okizemeTrees: [{ id: 't1', label: '後ろ投げ', root: legacyRoot }],
+    } as unknown as Character;
+
+    const migrated = migrateLegacyCharacter(character);
+
+    expect(migrated.okizemeTrees[0].root.stats).toEqual({
+      position: 'corner',
+      frameRatings: [{ minFrame: 5, maxFrame: 5, rating: 4 }],
+    });
+  });
+
+  it('migrateLegacyCharacter: OkizemeStats旧形式でrequiredPlusFrameが未入力(null)ならframeRatings: []になる', () => {
+    const legacyRoot = {
+      id: 'root',
+      label: '後ろ投げ',
+      specialNote: '',
+      createdBy: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      children: [],
+      stats: { requiredPlusFrame: null, position: null, evaluationRating: null },
+    } as unknown as OkizemeNode;
+    const character = {
+      id: 'c1',
+      name: 'テスト',
+      moveList: [],
+      namedComboGroups: [],
+      comboTrees: [],
+      okizemeTrees: [{ id: 't1', label: '後ろ投げ', root: legacyRoot }],
+    } as unknown as Character;
+
+    const migrated = migrateLegacyCharacter(character);
+
+    expect(migrated.okizemeTrees[0].root.stats).toEqual({ position: null, frameRatings: [] });
+  });
+
+  it('migrateLegacyCharacter: OkizemeStats新形式（frameRatings配列）はそのまま通し、不正な帯は除去する', () => {
+    const legacyRoot = {
+      id: 'root',
+      label: '後ろ投げ',
+      specialNote: '',
+      createdBy: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      children: [],
+      stats: {
+        position: 'anywhere',
+        frameRatings: [
+          { minFrame: 8, maxFrame: 8, rating: 5 },
+          { minFrame: 'invalid', maxFrame: 6, rating: 3 }, // 不正な帯（除去される）
+        ],
+      },
+    } as unknown as OkizemeNode;
+    const character = {
+      id: 'c1',
+      name: 'テスト',
+      moveList: [],
+      namedComboGroups: [],
+      comboTrees: [],
+      okizemeTrees: [{ id: 't1', label: '後ろ投げ', root: legacyRoot }],
+    } as unknown as Character;
+
+    const migrated = migrateLegacyCharacter(character);
+
+    expect(migrated.okizemeTrees[0].root.stats).toEqual({
+      position: 'anywhere',
+      frameRatings: [{ minFrame: 8, maxFrame: 8, rating: 5 }],
+    });
+  });
+});
+
+describe('migrateLegacyCharacter: CA（クリティカルアーツ）はノードとして置かず、SA3+branchStats.usesCAで表す方針への移行（2026-10-16）', () => {
+  function makeLegacyNode(id: string, moveName: string, children: MoveNode[] = []): MoveNode {
+    return {
+      id,
+      moveName,
+      attributes: [],
+      specialNote: '',
+      branchStats: null,
+      createdBy: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      children,
+    };
+  }
+
+  it('木の中に置かれた旧「CA」ノードを、SA3ノード+branchStats.usesCA=trueへ変換する', () => {
+    const caNode = makeLegacyNode('ca', 'CA');
+    const root = makeLegacyNode('root', '強P', [caNode]);
+    const character = {
+      id: 'c1',
+      name: 'テスト',
+      moveList: [],
+      namedComboGroups: [],
+      comboTrees: [{ id: 't1', label: '強P始動', root }],
+      okizemeTrees: [],
+    } as unknown as Character;
+
+    const migrated = migrateLegacyCharacter(character);
+
+    const migratedCaNode = migrated.comboTrees[0].root.children[0];
+    expect(migratedCaNode.moveName).toBe('SA3');
+    expect(migratedCaNode.branchStats?.usesCA).toBe(true);
+  });
+
+  it('旧CAノードが既にbranchStatsを持っていた場合、他のフィールドは保ったままusesCAだけ追加する', () => {
+    const caNode: MoveNode = {
+      ...makeLegacyNode('ca', 'CA'),
+      branchStats: { ...DEFAULT_BRANCH_STATS, damage: 4500 },
+    };
+    const root = makeLegacyNode('root', '強P', [caNode]);
+    const character = {
+      id: 'c1',
+      name: 'テスト',
+      moveList: [],
+      namedComboGroups: [],
+      comboTrees: [{ id: 't1', label: '強P始動', root }],
+      okizemeTrees: [],
+    } as unknown as Character;
+
+    const migrated = migrateLegacyCharacter(character);
+
+    const migratedCaNode = migrated.comboTrees[0].root.children[0];
+    expect(migratedCaNode.branchStats?.damage).toBe(4500);
+    expect(migratedCaNode.branchStats?.usesCA).toBe(true);
+  });
+
+  it('moveListに登録済みの「CA」枠は取り除かれる（技を選ぶ一覧には出さない）', () => {
+    const character = {
+      id: 'c1',
+      name: 'テスト',
+      moveList: [
+        { id: 'sa1', name: 'SA1', category: 'superArt' },
+        { id: 'sa3', name: 'SA3', category: 'superArt' },
+        { id: 'ca', name: 'CA', category: 'superArt' },
+      ],
+      namedComboGroups: [],
+      comboTrees: [],
+      okizemeTrees: [],
+    } as unknown as Character;
+
+    const migrated = migrateLegacyCharacter(character);
+
+    expect(migrated.moveList.map((move) => move.name)).toEqual(['SA1', 'SA3']);
+  });
+});
+
+
+describe('置き攻め木の「名前付きグループ」機能（コンボ側の同機能のOkizemeNode版。2026-10-13追加）', () => {
+  beforeEach(() => {
+    useAppStore.setState({
+      characters: createInitialCharacterRoster(),
+      groupModeActive: false,
+      groupModeAnchorId: null,
+      groupSelectedIds: [],
+      groupModeRuns: [],
+      expandedGroupIds: [],
+      selectedNodeId: null,
+    });
+  });
+
+  function findOkizemeNodeByLabelOrNull(root: OkizemeNode, label: string): OkizemeNode | null {
+    if (root.label === label) return root;
+    for (const child of root.children) {
+      const found = findOkizemeNodeByLabelOrNull(child, label);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function findOkizemeNodeByLabel(root: OkizemeNode, label: string): OkizemeNode {
+    const found = findOkizemeNodeByLabelOrNull(root, label);
+    if (!found) throw new Error(`okizeme node not found: ${label}`);
+    return found;
+  }
+
+  function buildOkizemeChainTree(characterId: string) {
+    const store = useAppStore.getState();
+    const treeId = store.createOkizemeTree(characterId, '後ろ投げ');
+    const rootId = getCharacter(characterId).okizemeTrees.find((t) => t.id === treeId)!.root.id;
+
+    const aId = store.addOkizemeChildNode(characterId, treeId, rootId, 'a');
+    const bId = store.addOkizemeChildNode(characterId, treeId, aId, 'b');
+    const cId = store.addOkizemeChildNode(characterId, treeId, bId, 'c');
+    const dId = store.addOkizemeChildNode(characterId, treeId, cId, 'd');
+
+    return { treeId, rootId, aId, bId, cId, dId };
+  }
+
+  it('起点から続く区間に名前を付けると、対象ノードすべてに同じgroupIdが付き、カタログに追加される', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const { treeId, aId, bId, cId } = buildOkizemeChainTree(characterId);
+
+    useAppStore.getState().startGroupMode(aId);
+    useAppStore.getState().setGroupSelectedIds([bId, cId]);
+    useAppStore.getState().confirmOkizemeGroupSelection(characterId, '後ろ投げ共通');
+
+    const character = getCharacter(characterId);
+    const tree = character.okizemeTrees.find((t) => t.id === treeId)!;
+    const a = findOkizemeNodeByLabel(tree.root, 'a');
+    const b = findOkizemeNodeByLabel(tree.root, 'b');
+    const c = findOkizemeNodeByLabel(tree.root, 'c');
+    const d = findOkizemeNodeByLabel(tree.root, 'd');
+
+    expect(a.id).toBe(aId);
+    expect(a.groupId).toBeDefined();
+    expect(a.groupId).toBe(b.groupId);
+    expect(a.groupId).toBe(c.groupId);
+    expect(d.groupId).toBeUndefined(); // 選択範囲外は影響を受けない
+
+    expect(character.namedOkizemeGroups).toHaveLength(1);
+    expect(character.namedOkizemeGroups[0].name).toBe('後ろ投げ共通');
+
+    expect(useAppStore.getState().groupModeAnchorId).toBeNull();
+    expect(useAppStore.getState().groupSelectedIds).toEqual([]);
+  });
+
+  it('別の木で同名グループを付けると、同じgroupId（同じカタログ項目）が再利用される', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+
+    const first = buildOkizemeChainTree(characterId);
+    useAppStore.getState().startGroupMode(first.aId);
+    useAppStore.getState().setGroupSelectedIds([first.bId, first.cId]);
+    useAppStore.getState().confirmOkizemeGroupSelection(characterId, '後ろ投げ共通');
+
+    const second = buildOkizemeChainTree(characterId);
+    useAppStore.getState().startGroupMode(second.aId);
+    useAppStore.getState().setGroupSelectedIds([second.bId, second.cId]);
+    useAppStore.getState().confirmOkizemeGroupSelection(characterId, '後ろ投げ共通');
+
+    const character = getCharacter(characterId);
+    expect(character.namedOkizemeGroups).toHaveLength(1); // カタログは増えない
+
+    const firstA = findOkizemeNodeByLabel(character.okizemeTrees[0].root, 'a');
+    const secondA = findOkizemeNodeByLabel(character.okizemeTrees[1].root, 'a');
+    expect(firstA.groupId).toBe(secondA.groupId);
+  });
+
+  it('renameOkizemeGroup: groupIdは変えずに名前だけ変更する', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+    const { aId, bId, cId } = buildOkizemeChainTree(characterId);
+    useAppStore.getState().startGroupMode(aId);
+    useAppStore.getState().setGroupSelectedIds([bId, cId]);
+    useAppStore.getState().confirmOkizemeGroupSelection(characterId, '後ろ投げ共通');
+
+    const groupId = getCharacter(characterId).namedOkizemeGroups[0].id;
+    useAppStore.getState().renameOkizemeGroup(characterId, groupId, '改名後');
+
+    const character = getCharacter(characterId);
+    expect(character.namedOkizemeGroups[0].id).toBe(groupId);
+    expect(character.namedOkizemeGroups[0].name).toBe('改名後');
+    expect(findOkizemeNodeByLabel(character.okizemeTrees[0].root, 'a').groupId).toBe(groupId);
+  });
+
+  it('ungroupOkizemeNodeで区間全体のgroupIdが解除される（カタログ自体は残る）', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+
+    const { treeId, aId, bId, cId } = buildOkizemeChainTree(characterId);
+    useAppStore.getState().startGroupMode(aId);
+    useAppStore.getState().setGroupSelectedIds([bId, cId]);
+    useAppStore.getState().confirmOkizemeGroupSelection(characterId, '後ろ投げ共通');
+
+    // 区間の途中(b)から解除しても、区間全体(a,b,c)が解除される
+    useAppStore.getState().ungroupOkizemeNode(characterId, treeId, bId);
+
+    const character = getCharacter(characterId);
+    const tree = character.okizemeTrees.find((t) => t.id === treeId)!;
+    expect(findOkizemeNodeByLabel(tree.root, 'a').groupId).toBeUndefined();
+    expect(findOkizemeNodeByLabel(tree.root, 'b').groupId).toBeUndefined();
+    expect(findOkizemeNodeByLabel(tree.root, 'c').groupId).toBeUndefined();
+    expect(character.namedOkizemeGroups).toHaveLength(1); // カタログ自体は残る
+  });
+
+  it('addOkizemeChildNodeは親のgroupIdを新しい子へ自動継承する。detachOkizemeNodeFromGroupで指定ノード(+同groupIdの子孫)だけを切り離せる', () => {
+    const characterId = useAppStore.getState().characters[0].id;
+
+    const { treeId, aId, bId, cId } = buildOkizemeChainTree(characterId);
+    useAppStore.getState().startGroupMode(aId);
+    useAppStore.getState().setGroupSelectedIds([bId, cId]);
+    useAppStore.getState().confirmOkizemeGroupSelection(characterId, '後ろ投げ共通');
+
+    // cの下に新しく足した択は、親のgroupIdを自動継承してグループの一部として作られる
+    useAppStore.getState().addOkizemeChildNode(characterId, treeId, cId, 'e');
+    const fId = useAppStore.getState().addOkizemeChildNode(characterId, treeId, cId, 'f');
+
+    useAppStore.getState().detachOkizemeNodeFromGroup(characterId, treeId, fId);
+
+    const character = getCharacter(characterId);
+    const tree = character.okizemeTrees.find((t) => t.id === treeId)!;
+    const groupId = character.namedOkizemeGroups[0].id;
+
+    expect(findOkizemeNodeByLabel(tree.root, 'f').groupId).toBeUndefined();
+    expect(findOkizemeNodeByLabel(tree.root, 'a').groupId).toBe(groupId);
+    expect(findOkizemeNodeByLabel(tree.root, 'c').groupId).toBe(groupId);
+    expect(findOkizemeNodeByLabel(tree.root, 'e').groupId).toBe(groupId);
   });
 });

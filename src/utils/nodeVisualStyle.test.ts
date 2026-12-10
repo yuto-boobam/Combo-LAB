@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveNodeVisualStyle } from './nodeVisualStyle';
+import { resolveNodeVisualStyle, countCornerFolds } from './nodeVisualStyle';
 import type { NodeAttribute } from '../types';
 
 const attr = (
@@ -23,6 +23,9 @@ describe('resolveNodeVisualStyle', () => {
       borderStyle: 'solid',
       hasDelay: false,
       hasComboEnd: false,
+      hasCornerLimited: false,
+      positionLimitedNote: null,
+      hasPositionSwap: false,
     });
   });
 
@@ -98,9 +101,16 @@ describe('resolveNodeVisualStyle', () => {
     expect(result.borderColorKind).toBe('default');
   });
 
-  it('位置限定属性は本体色を状況限定（紫）にする', () => {
+  it('位置限定(positionLimited)属性は本体色に影響せず、専用のpositionLimitedNoteにnoteを渡す（2026-10-04ユーザー要望：状況限の紫から独立させた）', () => {
     const result = style('技', [{ type: 'positionLimited', note: '画面端限定' }]);
-    expect(result.bodyColorKind).toBe('situational');
+    expect(result.bodyColorKind).toBe('default');
+    expect(result.positionLimitedNote).toBe('画面端限定');
+  });
+
+  it('端限定(cornerLimited)属性は本体色に影響せず、hasCornerLimitedを立てる', () => {
+    const result = style('技', [attr('cornerLimited')]);
+    expect(result.bodyColorKind).toBe('default');
+    expect(result.hasCornerLimited).toBe(true);
   });
 
   it('situational属性単体でも本体色が状況限定（紫）になる', () => {
@@ -114,7 +124,7 @@ describe('resolveNodeVisualStyle', () => {
   });
 
   it('空振り かつ 状況限定の場合は空振りを優先する', () => {
-    const result = style('技', [attr('whiff'), { type: 'positionLimited', note: 'メモ' }]);
+    const result = style('技', [attr('whiff'), { type: 'characterLimited', note: 'メモ' }]);
     expect(result.bodyColorKind).toBe('whiff');
   });
 
@@ -128,5 +138,30 @@ describe('resolveNodeVisualStyle', () => {
     const result = style('技', [attr('comboEnd')]);
     expect(result.hasComboEnd).toBe(true);
     expect(result.bodyColorKind).toBe('default');
+  });
+});
+
+describe('countCornerFolds（角のリボンの本数。nodeSizing.tsのノード幅拡張で使う）', () => {
+  it('何も無ければ0', () => {
+    expect(countCornerFolds([])).toBe(0);
+  });
+
+  it('コンボ終了だけなら1', () => {
+    expect(countCornerFolds([attr('comboEnd')])).toBe(1);
+  });
+
+  it('コンボ終了＋端限定なら2', () => {
+    expect(countCornerFolds([attr('comboEnd'), attr('cornerLimited')])).toBe(2);
+  });
+
+  it('端限定と位置限定は同時に起こらない前提のため、両方あってもまとめて1と数える', () => {
+    expect(
+      countCornerFolds([attr('cornerLimited'), { type: 'positionLimited', note: '画面中央限定' }]),
+    ).toBe(1);
+  });
+
+  it('ディレイも同じ見た目（角の折り目）に統一したため、他と合わせて数える（2026-10-07ユーザー要望）', () => {
+    expect(countCornerFolds([attr('delay')])).toBe(1);
+    expect(countCornerFolds([attr('delay'), attr('comboEnd'), attr('cornerLimited')])).toBe(3);
   });
 });

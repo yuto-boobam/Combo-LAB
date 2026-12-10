@@ -3,14 +3,18 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { User } from '@supabase/supabase-js';
-import { CANCEL_TYPES } from './types';
+import { CANCEL_TYPES, COMMAND_BUTTONS, COMMAND_DIRECTIONS, OKIZEME_POSITIONS, SUPER_ART_LEVELS } from './types';
 import type {
   CancelType,
   Character,
+  SuperArtLevel,
   ComboBranchStats,
   ComboTree,
+  CommandButton,
+  CommandDirection,
   FinishingMoveOption,
   MoveCategory,
+  MoveCommand,
   MoveDefinition,
   MoveHitStats,
   MoveNode,
@@ -19,24 +23,39 @@ import type {
   MoveStrength,
   NamedComboGroup,
   NodeAttribute,
+  OkizemeFrameRating,
+  OkizemeNode,
+  OkizemePosition,
+  OkizemeStats,
+  OkizemeTree,
+  Rating5,
   SpecialMoveStrengthMode,
 } from './types';
 import { supabase } from './utils/supabaseClient';
-import {
-  createInitialCharacterRoster,
-  createDefaultSuperArtMoves,
-  createDefaultCriticalArtMove,
-} from './data/characterRoster';
+import { createInitialCharacterRoster, createDefaultSuperArtMoves } from './data/characterRoster';
 import { MOVE_STATS_SEED } from './data/moveStatsSeed';
 import { TUTORIAL_CHARACTER_ID, createTutorialCharacter } from './data/tutorialCharacter';
-import { canEditMoveStatsLocally } from './utils/localEditAccess';
+import { canEditMoveStatsLocally, canEditMoveDefinitionsLocally } from './utils/localEditAccess';
+import { mergeMoveListWithSeed } from './utils/moveListMerge';
 import { SHOWCASE_CHARACTERS } from './data/comboShowcase';
 import { findNode, buildParentMap, collectGroupChain } from './lib/tree';
 import { findNodeInComboTrees } from './utils/comboTreeSearch';
+import { findNodeInOkizemeTrees } from './utils/okizemeTreeSearch';
 import { collectChain, findMatchingChains } from './utils/chainMatch';
 import { RUSH_HIGHLIGHT_MOVE_NAMES } from './utils/nodeVisualStyle';
 import { markGuestTutorialSeen, clearGuestTutorialSeen } from './utils/guestTutorialSession';
-import { createDefaultFinishingMoveOption } from './utils/branchStatsDefaults';
+import { DEFAULT_BRANCH_STATS, createDefaultFinishingMoveOption } from './utils/branchStatsDefaults';
+
+/**
+ * moveList（技の登録情報）を読み込み時に技登録情報の正本（MOVE_DEFINITIONS_SEED）と
+ * 突き合わせる。ローカル編集中（canEditMoveDefinitionsLocally）は自分の下書きが
+ * シードへ上書きされて消えないよう、そのまま使う。それ以外は常にシードをマージする
+ * （moveStatsDatabaseの「canEditMoveStatsLocally時だけローカル優先」と同じ考え方。
+ * src/utils/moveListMerge.ts参照）
+ */
+function resolveMoveListForLoad(moveList: MoveDefinition[], characterId: string): MoveDefinition[] {
+  return canEditMoveDefinitionsLocally() ? moveList : mergeMoveListWithSeed(moveList, characterId);
+}
 
 /**
  * 保存済みキャラデータを現行スキーマに合わせて補完する（読み込み時の移行措置）。
@@ -45,18 +64,15 @@ import { createDefaultFinishingMoveOption } from './utils/branchStatsDefaults';
  */
 export function migrateLegacyCharacter(character: Character): Character {
   const hasSuperArtMove = character.moveList.some((move) => move.category === 'superArt');
-  // CAは既存キャラのSA1〜3が揃った後に追加された枠なので、SA自体は揃っていても
-  // CAだけ欠けているケースを別途補完する
-  const hasCriticalArtMove = character.moveList.some(
-    (move) => move.category === 'superArt' && move.name === 'CA',
-  );
 
   let moveList = character.moveList;
   if (!hasSuperArtMove) {
     moveList = [...moveList, ...createDefaultSuperArtMoves()];
-  } else if (!hasCriticalArtMove) {
-    moveList = [...moveList, createDefaultCriticalArtMove()];
   }
+  // CAは技を選ぶ一覧には出さず、SA3ノードのbranchStats.usesCAで表す方針に変更した
+  // （2026-10-16ユーザー指摘）。登録済みの「CA」枠が残っていれば取り除く
+  // （normalizeMoveNodeが同時に、木の中にあった旧CAノードをSA3+usesCAへ変換する）
+  moveList = moveList.filter((move) => !(move.category === 'superArt' && move.name === 'CA'));
 
   return {
     ...character,
@@ -70,6 +86,12 @@ export function migrateLegacyCharacter(character: Character): Character {
     comboTrees: character.comboTrees
       .map((tree) => normalizeComboTree(tree))
       .filter((tree): tree is ComboTree => tree !== null),
+    // okizemeTrees: この機能の実装前に保存されたキャラには存在しない
+    okizemeTrees: (Array.isArray(character.okizemeTrees) ? character.okizemeTrees : [])
+      .map((tree) => normalizeOkizemeTree(tree))
+      .filter((tree): tree is OkizemeTree => tree !== null),
+    // namedOkizemeGroups: この機能の実装前に保存されたキャラには存在しない
+    namedOkizemeGroups: Array.isArray(character.namedOkizemeGroups) ? character.namedOkizemeGroups : [],
   };
 }
 
@@ -86,7 +108,7 @@ const VALID_MOVE_CATEGORIES: MoveCategory[] = [
 
 const VALID_MOVE_STRENGTHS: MoveStrength[] = ['弱', '中', '強', 'OD'];
 
-const VALID_SPECIAL_MOVE_STRENGTH_MODES: SpecialMoveStrengthMode[] = ['none', 'normalOd', 'level'];
+const VALID_SPECIAL_MOVE_STRENGTH_MODES: SpecialMoveStrengthMode[] = ['none', 'normalOd', 'level', 'fixed'];
 
 /**
  * 2026-08-30に`startingMoveName: string | null`を`startingMoveNames: string[] | null`へ
@@ -113,6 +135,16 @@ function migrateComboBranchStats(stats: ComboBranchStats): ComboBranchStats {
     finishingSuperArtName?: string | null;
     finishingMoveSpecialVariant?: string | null;
     finishingMoveOptions?: FinishingMoveOption[];
+    // 2026-10-09に「投げ間合い」を廃止し「起き攻め可能」を意味の反転した「置き攻め不可」
+    // （okizemeUnavailable）へ置き換えた際の移行措置。isThrowRangeは単に読み捨てる。
+    // canOkizemeは「可能」だった情報を「不可」の意味を持つ新フィールドへそのまま流用すると
+    // 意味が反転してしまうため引き継がず、新フィールドは常にデフォルト値（false＝不可では
+    // ない）から始める
+    isThrowRange?: boolean;
+    canOkizeme?: boolean;
+    // 2026-11-05に廃止し、node.resolvedBundledMoveNameへ移した（normalizeMoveNode参照）。
+    // ここでは単に読み捨てて、返り値のbranchStatsに死んだフィールドとして残らないようにする
+    resolvedSuperArtName?: string | null;
   };
   const startingMoveNames = Array.isArray(legacy.startingMoveNames)
     ? stats.startingMoveNames
@@ -126,14 +158,31 @@ function migrateComboBranchStats(stats: ComboBranchStats): ComboBranchStats {
       : [];
   // 2026-10-03に技ごとの評価・記録項目（damageRating等）を追加する前の形式（name/specialVariant
   // だけを持つ）のまま保存されたデータも、各項目を未入力のデフォルト値で補ってから使う
-  const finishingMoveOptions = rawFinishingMoveOptions.map((option) => ({
-    ...createDefaultFinishingMoveOption(option.name, option.specialVariant ?? null),
-    ...option,
-  }));
+  const finishingMoveOptions = rawFinishingMoveOptions.map((option) => {
+    // isThrowRange/canOkizeme廃止前の旧データは、上の全体のokizemeUnavailableと同じ理由で
+    // 意味の反転を避けるため引き継がない（読み捨てる）
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- restから意図的に除外するためだけに分割代入
+    const { isThrowRange, canOkizeme, ...cleanOption } = option as FinishingMoveOption & {
+      isThrowRange?: boolean;
+      canOkizeme?: boolean;
+    };
+    return {
+      ...createDefaultFinishingMoveOption(cleanOption.name, cleanOption.specialVariant ?? null),
+      ...cleanOption,
+    };
+  });
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- restから意図的に除外するためだけに分割代入
+  const { isThrowRange, canOkizeme, resolvedSuperArtName, ...cleanStats } = legacy;
   return {
-    ...stats,
+    ...cleanStats,
     startingMoveNames,
     finishingMoveOptions,
+    okizemeUnavailable: typeof legacy.okizemeUnavailable === 'boolean' ? legacy.okizemeUnavailable : false,
+    // 2026-10-09追加。旧データは持たないフィールドのため、非オプショナル型でも実際には
+    // undefinedになり得る。isOkizemeFromLibraryのデフォルトはfalse（＝従来通りの「特別」挙動）
+    isOkizemeFromLibrary:
+      typeof legacy.isOkizemeFromLibrary === 'boolean' ? legacy.isOkizemeFromLibrary : false,
+    linkedOkizemeNodeRef: legacy.linkedOkizemeNodeRef ?? null,
     isDamageAutoSynced:
       typeof legacy.isDamageAutoSynced === 'boolean' ? legacy.isDamageAutoSynced : stats.damage === null,
     isOpponentDGaugeChipAutoSynced:
@@ -153,13 +202,24 @@ function migrateComboBranchStats(stats: ComboBranchStats): ComboBranchStats {
 
 /** インポートしたJSONの1ノード分を、現行スキーマに合わせて正規化する（壊れたファイルでも落ちないようにする） */
 function normalizeMoveNode(node: Partial<MoveNode>): MoveNode {
+  // CAは「SA3を最後に選ぶ時の性能違い」であり、木の中に独立したノードとして置くものでは
+  // ないという方針に変更したため、旧データでCAがノードとして置かれていた場合は
+  // SA3ノード+branchStats.usesCA=trueへ読み込み時に変換する（2026-10-16ユーザー指摘）。
+  // 技データ(moveStatsDatabase)側の「CA」キーはcomboGaugeCalc.tsのlookupMoveNameが
+  // usesCAを見て引き直すため、そのまま残しておけば計算は変わらず動く
+  const isLegacyCANode = node.moveName === 'CA';
+
   return {
     id: typeof node.id === 'string' && node.id ? node.id : makeId(),
-    moveName: typeof node.moveName === 'string' ? node.moveName : '（技名未設定）',
+    moveName: isLegacyCANode ? 'SA3' : typeof node.moveName === 'string' ? node.moveName : '（技名未設定）',
     displayName: typeof node.displayName === 'string' ? node.displayName : undefined,
     attributes: Array.isArray(node.attributes) ? (node.attributes as NodeAttribute[]) : [],
     specialNote: typeof node.specialNote === 'string' ? node.specialNote : '',
-    branchStats: node.branchStats ? migrateComboBranchStats(node.branchStats) : null,
+    branchStats: isLegacyCANode
+      ? { ...(node.branchStats ? migrateComboBranchStats(node.branchStats) : DEFAULT_BRANCH_STATS), usesCA: true }
+      : node.branchStats
+        ? migrateComboBranchStats(node.branchStats)
+        : null,
     createdBy: typeof node.createdBy === 'string' ? node.createdBy : '',
     createdAt: typeof node.createdAt === 'string' ? node.createdAt : new Date().toISOString(),
     children: Array.isArray(node.children)
@@ -190,6 +250,16 @@ function normalizeMoveNode(node: Partial<MoveNode>): MoveNode {
         .filter((chain) => chain.length > 0);
       return filtered.length > 0 ? filtered : undefined;
     })(),
+    // 2026-11-05に「束ねたノードで実際に使ったのはどれか」の記録先を、枝の終端限定の
+    // ComboBranchStats.resolvedSuperArtNameからノード自身のresolvedBundledMoveNameへ
+    // 移した際の移行措置。旧データ（branchStats.resolvedSuperArtNameに入ったまま）を
+    // 読み込んでも選択済みの内容が消えて見えないようにする
+    resolvedBundledMoveName:
+      typeof node.resolvedBundledMoveName === 'string'
+        ? node.resolvedBundledMoveName
+        : ((node.branchStats as { resolvedSuperArtName?: string | null } | null | undefined)
+            ?.resolvedSuperArtName ?? undefined),
+    bundleNote: typeof node.bundleNote === 'string' ? node.bundleNote : undefined,
   };
 }
 
@@ -201,6 +271,105 @@ function normalizeComboTree(tree: Partial<ComboTree>): ComboTree | null {
     label: typeof tree.label === 'string' ? tree.label : '無題の木',
     root: normalizeMoveNode(tree.root as Partial<MoveNode>),
   };
+}
+
+function normalizeRating5(value: unknown): Rating5 | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5
+    ? (value as Rating5)
+    : null;
+}
+
+function normalizeOkizemeFrameRating(value: unknown): OkizemeFrameRating | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Partial<OkizemeFrameRating>;
+  if (typeof v.minFrame !== 'number' || typeof v.maxFrame !== 'number') return null;
+  return { minFrame: v.minFrame, maxFrame: v.maxFrame, rating: normalizeRating5(v.rating) };
+}
+
+/**
+ * 2026-10-13に単一のrequiredPlusFrame/evaluationRatingから、複数帯のframeRatingsへ
+ * 変更した際の移行措置。旧形式のまま保存されたデータ（このアプリを開くたびに通る
+ * migrateLegacyCharacter経由で正規化される）を読み込んでも、登録済みの内容が消えて
+ * 見えないようにする（migrateComboBranchStatsと同じ考え方）
+ */
+function normalizeOkizemeStats(value: unknown): OkizemeStats {
+  const s = (value && typeof value === 'object' ? value : {}) as Partial<OkizemeStats> & {
+    requiredPlusFrame?: unknown; // 旧フィールド
+    evaluationRating?: unknown; // 旧フィールド
+  };
+  const position = OKIZEME_POSITIONS.includes(s.position as OkizemePosition)
+    ? (s.position as OkizemePosition)
+    : null;
+
+  if (Array.isArray(s.frameRatings)) {
+    const frameRatings = s.frameRatings
+      .map((entry) => normalizeOkizemeFrameRating(entry))
+      .filter((entry): entry is OkizemeFrameRating => entry !== null);
+    return { position, frameRatings };
+  }
+
+  // 旧形式（単一フレーム+単一評価）。requiredPlusFrameが数値の場合のみ1件の帯
+  // （min=max=その値）として引き継ぐ
+  if (typeof s.requiredPlusFrame === 'number') {
+    return {
+      position,
+      frameRatings: [
+        { minFrame: s.requiredPlusFrame, maxFrame: s.requiredPlusFrame, rating: normalizeRating5(s.evaluationRating) },
+      ],
+    };
+  }
+
+  return { position, frameRatings: [] };
+}
+
+/** インポートしたJSONの置き攻めノード1件を、現行スキーマに合わせて正規化する */
+function normalizeOkizemeNode(node: Partial<OkizemeNode>): OkizemeNode {
+  return {
+    id: typeof node.id === 'string' && node.id ? node.id : makeId(),
+    label: typeof node.label === 'string' ? node.label : '（名称未設定）',
+    specialNote: typeof node.specialNote === 'string' ? node.specialNote : '',
+    stats: normalizeOkizemeStats(node.stats),
+    createdBy: typeof node.createdBy === 'string' ? node.createdBy : '',
+    createdAt: typeof node.createdAt === 'string' ? node.createdAt : new Date().toISOString(),
+    children: Array.isArray(node.children)
+      ? node.children.map((child) => normalizeOkizemeNode(child as Partial<OkizemeNode>))
+      : [],
+    groupId: typeof node.groupId === 'string' && node.groupId ? node.groupId : undefined,
+  };
+}
+
+function normalizeOkizemeTree(tree: Partial<OkizemeTree>): OkizemeTree | null {
+  if (!tree.root) return null;
+
+  return {
+    id: typeof tree.id === 'string' && tree.id ? tree.id : makeId(),
+    label: typeof tree.label === 'string' ? tree.label : '無題の木',
+    root: normalizeOkizemeNode(tree.root as Partial<OkizemeNode>),
+  };
+}
+
+function normalizeMoveCommand(value: unknown): MoveCommand | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const command = value as Partial<MoveCommand> & { kind?: unknown };
+
+  if (command.kind === 'automatic') return { kind: 'automatic' };
+
+  if (command.kind !== 'input') return undefined;
+
+  const directions = Array.isArray(command.directions)
+    ? command.directions.filter((d): d is CommandDirection => COMMAND_DIRECTIONS.includes(d as CommandDirection))
+    : [];
+  const button = COMMAND_BUTTONS.includes(command.button as CommandButton)
+    ? (command.button as CommandButton)
+    : null;
+  const buttonStrength = VALID_MOVE_STRENGTHS.includes(command.buttonStrength as MoveStrength)
+    ? (command.buttonStrength as MoveStrength)
+    : undefined;
+
+  // directionsは0個でもよい（ボタンのみで発動する技）。kind==='input'自体が「未登録」との
+  // 区別になっているため、ここでは0個を理由に弾かない
+  if (!button) return undefined;
+  return { kind: 'input', directions, button, buttonStrength };
 }
 
 function normalizeMoveDefinition(move: Partial<MoveDefinition>): MoveDefinition | null {
@@ -224,6 +393,17 @@ function normalizeMoveDefinition(move: Partial<MoveDefinition>): MoveDefinition 
     }
   }
 
+  const specialVariantButtonStrengths: Partial<Record<string, MoveStrength>> = {};
+  if (move.specialVariantButtonStrengths && typeof move.specialVariantButtonStrengths === 'object') {
+    for (const [variant, strength] of Object.entries(
+      move.specialVariantButtonStrengths as Record<string, unknown>,
+    )) {
+      if (typeof variant === 'string' && VALID_MOVE_STRENGTHS.includes(strength as MoveStrength)) {
+        specialVariantButtonStrengths[variant] = strength as MoveStrength;
+      }
+    }
+  }
+
   return {
     id: typeof move.id === 'string' && move.id ? move.id : makeId(),
     name: move.name,
@@ -233,6 +413,8 @@ function normalizeMoveDefinition(move: Partial<MoveDefinition>): MoveDefinition 
     specialVariantOptions: specialVariantOptions.length > 0 ? specialVariantOptions : undefined,
     specialVariantsByStrength:
       Object.keys(specialVariantsByStrength).length > 0 ? specialVariantsByStrength : undefined,
+    specialVariantButtonStrengths:
+      Object.keys(specialVariantButtonStrengths).length > 0 ? specialVariantButtonStrengths : undefined,
     finishesComboOnSelect: move.finishesComboOnSelect === true ? true : undefined,
     // 旧hasFlatVariants: trueで保存された下書きも、そのまま'level'として引き継ぐ
     strengthMode: VALID_SPECIAL_MOVE_STRENGTH_MODES.includes(
@@ -242,6 +424,16 @@ function normalizeMoveDefinition(move: Partial<MoveDefinition>): MoveDefinition 
       : (move as { hasFlatVariants?: boolean }).hasFlatVariants === true
         ? 'level'
         : undefined,
+    fixedStrength: VALID_MOVE_STRENGTHS.includes(move.fixedStrength as MoveStrength)
+      ? (move.fixedStrength as MoveStrength)
+      : undefined,
+    requiredPrecedingMoveStrength: VALID_MOVE_STRENGTHS.includes(
+      move.requiredPrecedingMoveStrength as MoveStrength,
+    )
+      ? (move.requiredPrecedingMoveStrength as MoveStrength)
+      : undefined,
+    excludesPrecedingMoveFromDamage: move.excludesPrecedingMoveFromDamage === true ? true : undefined,
+    command: normalizeMoveCommand(move.command),
   };
 }
 
@@ -251,6 +443,7 @@ function normalizeNamedComboGroup(group: Partial<NamedComboGroup>): NamedComboGr
   return {
     id: typeof group.id === 'string' && group.id ? group.id : makeId(),
     name: group.name,
+    purpose: typeof group.purpose === 'string' && group.purpose ? group.purpose : undefined,
   };
 }
 
@@ -268,6 +461,9 @@ function normalizeMoveHitStats(value: unknown): MoveHitStats {
     minDamageGuaranteePercent: toNullableNumber(s.minDamageGuaranteePercent),
     dGaugeGainDuringRush: toNullableNumber(s.dGaugeGainDuringRush),
     cancelType: CANCEL_TYPES.includes(s.cancelType as CancelType) ? (s.cancelType as CancelType) : null,
+    cancelableSuperArts: Array.isArray(s.cancelableSuperArts)
+      ? s.cancelableSuperArts.filter((level): level is SuperArtLevel => SUPER_ART_LEVELS.includes(level as SuperArtLevel))
+      : [],
   };
 }
 
@@ -307,11 +503,16 @@ function normalizeImportedCharacter(imported: Partial<Character>, fallback: Char
     id: fallback.id,
     name: typeof imported.name === 'string' && imported.name ? imported.name : fallback.name,
     imageUrl: typeof imported.imageUrl === 'string' ? imported.imageUrl : fallback.imageUrl,
-    moveList: Array.isArray(imported.moveList)
-      ? imported.moveList
-          .map((move) => normalizeMoveDefinition(move as Partial<MoveDefinition>))
-          .filter((move): move is MoveDefinition => move !== null)
-      : fallback.moveList,
+    moveList: resolveMoveListForLoad(
+      Array.isArray(imported.moveList)
+        ? imported.moveList
+            .map((move) => normalizeMoveDefinition(move as Partial<MoveDefinition>))
+            .filter((move): move is MoveDefinition => move !== null)
+            // CAは技を選ぶ一覧には出さない方針（migrateLegacyCharacter参照）
+            .filter((move) => !(move.category === 'superArt' && move.name === 'CA'))
+        : fallback.moveList,
+      fallback.id,
+    ),
     comboTrees: Array.isArray(imported.comboTrees)
       ? imported.comboTrees
           .map((tree) => normalizeComboTree(tree as Partial<ComboTree>))
@@ -322,6 +523,16 @@ function normalizeImportedCharacter(imported: Partial<Character>, fallback: Char
           .map((group) => normalizeNamedComboGroup(group as Partial<NamedComboGroup>))
           .filter((group): group is NamedComboGroup => group !== null)
       : fallback.namedComboGroups,
+    okizemeTrees: Array.isArray(imported.okizemeTrees)
+      ? imported.okizemeTrees
+          .map((tree) => normalizeOkizemeTree(tree as Partial<OkizemeTree>))
+          .filter((tree): tree is OkizemeTree => tree !== null)
+      : fallback.okizemeTrees,
+    namedOkizemeGroups: Array.isArray(imported.namedOkizemeGroups)
+      ? imported.namedOkizemeGroups
+          .map((group) => normalizeNamedComboGroup(group as Partial<NamedComboGroup>))
+          .filter((group): group is NamedComboGroup => group !== null)
+      : fallback.namedOkizemeGroups,
     createdBy: typeof imported.createdBy === 'string' ? imported.createdBy : fallback.createdBy,
     createdAt: typeof imported.createdAt === 'string' ? imported.createdAt : fallback.createdAt,
     updatedAt: new Date().toISOString(),
@@ -411,6 +622,17 @@ function removeMoveNode(root: MoveNode, targetId: string): MoveNode {
   };
 }
 
+/** 木全体を辿り、moveNameに旧名(oldName)が含まれるノードがあれば新名(newName)に置き換える。
+ * `${強度}${技名}`・`${技名}(${特殊性能})`のどちらの焼き込みパターンでも対応できるよう、
+ * 完全一致ではなく部分文字列として置換する（renameMoveDefinition参照） */
+function renameMoveNameInTree(node: MoveNode, oldName: string, newName: string): MoveNode {
+  return {
+    ...node,
+    moveName: node.moveName.includes(oldName) ? node.moveName.split(oldName).join(newName) : node.moveName,
+    children: node.children.map((child) => renameMoveNameInTree(child, oldName, newName)),
+  };
+}
+
 /** characterId・treeId を辿って、その木の root だけを updater で差し替える */
 function updateComboTreeRoot(
   characters: Character[],
@@ -425,6 +647,77 @@ function updateComboTreeRoot(
       ...character,
       updatedAt: new Date().toISOString(),
       comboTrees: character.comboTrees.map((tree) =>
+        tree.id === treeId ? { ...tree, root: updater(tree.root) } : tree,
+      ),
+    };
+  });
+}
+
+function makeOkizemeNode(label: string, createdBy: string): OkizemeNode {
+  return {
+    id: makeId(),
+    label: label.trim() || '（名称未設定）',
+    specialNote: '',
+    stats: { position: null, frameRatings: [] },
+    createdBy,
+    createdAt: new Date().toISOString(),
+    children: [],
+  };
+}
+
+// ── 木構造操作ヘルパー（OkizemeNode版。mapMoveNode/removeMoveNodeと同じ考え方） ──
+
+function mapOkizemeNode(
+  node: OkizemeNode,
+  targetId: string,
+  fn: (n: OkizemeNode) => OkizemeNode,
+): OkizemeNode {
+  if (node.id === targetId) return fn(node);
+
+  return {
+    ...node,
+    children: node.children.map((child) => mapOkizemeNode(child, targetId, fn)),
+  };
+}
+
+function findOkizemeNodeParent(
+  node: OkizemeNode,
+  targetId: string,
+): { parent: OkizemeNode; index: number } | null {
+  const index = node.children.findIndex((child) => child.id === targetId);
+  if (index !== -1) return { parent: node, index };
+
+  for (const child of node.children) {
+    const result = findOkizemeNodeParent(child, targetId);
+    if (result) return result;
+  }
+
+  return null;
+}
+
+function removeOkizemeNode(root: OkizemeNode, targetId: string): OkizemeNode {
+  return {
+    ...root,
+    children: root.children
+      .filter((child) => child.id !== targetId)
+      .map((child) => removeOkizemeNode(child, targetId)),
+  };
+}
+
+/** characterId・treeId を辿って、その置き攻め木の root だけを updater で差し替える */
+function updateOkizemeTreeRoot(
+  characters: Character[],
+  characterId: string,
+  treeId: string,
+  updater: (root: OkizemeNode) => OkizemeNode,
+): Character[] {
+  return characters.map((character) => {
+    if (character.id !== characterId) return character;
+
+    return {
+      ...character,
+      updatedAt: new Date().toISOString(),
+      okizemeTrees: character.okizemeTrees.map((tree) =>
         tree.id === treeId ? { ...tree, root: updater(tree.root) } : tree,
       ),
     };
@@ -448,6 +741,13 @@ export type AppState = {
   // 配色テーマ（ライト/ダーク）
   theme: 'dark' | 'light';
   toggleTheme: () => void;
+
+  // コンボ木のノード表示（技名 ⇔ コマンド表記）。アプリ全体で1つの切替ボタンのため、
+  // 特定の木・キャラに紐付かないグローバルな表示設定として持つ（themeと同じ考え方で
+  // 永続化する。2026-10-31ユーザー要望：専門用語の多い技名ではなく、矢印＋ボタンの
+  // コマンドだけでコンボを読めるようにしたい）
+  commandDisplayMode: boolean;
+  toggleCommandDisplayMode: () => void;
 
   // パッチノートモーダル
   isPatchNotesModalOpen: boolean;
@@ -498,6 +798,15 @@ export type AppState = {
     shortName?: string,
   ) => string;
   deleteMoveDefinition: (characterId: string, moveId: string) => void;
+  /**
+   * 技名を変更する。SA以外（特殊技・必殺技）は、確定済みのコンボ木のノードで
+   * `${強度}${技名}`や`${技名}(${特殊性能})`のように旧名を含む形で焼き込まれているため、
+   * 単にmoveList側のnameを書き換えるだけでは木の表示が古い名前のまま残ってしまう。
+   * そのため、同じキャラの全comboTreesのMoveNode.moveNameに旧名が含まれていれば新名に
+   * 置き換え、他の技のrequiredPrecedingMoveName（旧名を参照していた場合）も合わせて
+   * 更新する（2026-10-15ユーザー指摘：技名を間違えて登録した場合、削除して作り直す
+   * しかなく、既存のコンボ木ノードも道連れで壊れてしまっていた）
+   */
   renameMoveDefinition: (characterId: string, moveId: string, name: string) => void;
   /** 必殺技の呼び名（ノード表示用の短い名前）を編集する */
   setMoveDefinitionShortName: (characterId: string, moveId: string, shortName: string) => void;
@@ -521,6 +830,17 @@ export type AppState = {
     options: string[],
   ) => void;
   /**
+   * specialVariantsByStrengthの選択肢1つぶんの、コマンド表示アイコン色の上書きを編集する。
+   * undefinedで上書きなし（従来通りの強度の色）に戻す
+   * （types.tsのMoveDefinition.specialVariantButtonStrengths参照）
+   */
+  setMoveDefinitionSpecialVariantButtonStrength: (
+    characterId: string,
+    moveId: string,
+    variant: string,
+    buttonStrength: MoveStrength | undefined,
+  ) => void;
+  /**
    * SAが「常にコンボの締めで使う技」かどうかを編集する。trueなら特殊性能選択時に
    * ノード名へ焼き込まず、末端ノードのbranchStats側で選ばせる方式になる
    */
@@ -532,12 +852,19 @@ export type AppState = {
   /**
    * 必殺技の強度モードを編集する。undefined = 従来通り弱/中/強/ODの4強度、
    * 'none' = 強度が存在しない、'normalOd' = 無印/ODの2強度のみ、
-   * 'level' = 強度ではなくspecialVariantOptionsのレベル一覧から直接選ばせる（旧hasFlatVariants）
+   * 'level' = 強度ではなくspecialVariantOptionsのレベル一覧から直接選ばせる（旧hasFlatVariants）、
+   * 'fixed' = 弱/中/強/ODのうち1つでしか出せない技（どの強度かはfixedStrength側で持つ）
    */
   setMoveDefinitionStrengthMode: (
     characterId: string,
     moveId: string,
     strengthMode: SpecialMoveStrengthMode | undefined,
+  ) => void;
+  /** strengthMode==='fixed'の技が実際に出せる唯一の強度を編集する */
+  setMoveDefinitionFixedStrength: (
+    characterId: string,
+    moveId: string,
+    fixedStrength: MoveStrength | undefined,
   ) => void;
   /**
    * 必殺技が「特定の技の直後にしか出せない派生技」かどうかの基点となる技名を編集する
@@ -548,6 +875,34 @@ export type AppState = {
     characterId: string,
     moveId: string,
     requiredPrecedingMoveName: string | undefined,
+  ) => void;
+  /**
+   * requiredPrecedingMoveNameと併用する、直前の技に求める強度（弱/中/強/OD）を編集する。
+   * undefinedで強度を問わない従来通りに戻す（types.tsのMoveDefinition.requiredPrecedingMoveStrength参照）
+   */
+  setMoveDefinitionRequiredPrecedingMoveStrength: (
+    characterId: string,
+    moveId: string,
+    requiredPrecedingMoveStrength: MoveStrength | undefined,
+  ) => void;
+  /**
+   * requiredPrecedingMoveNameと併用する、「直前の技は派生のためだけに経由する技（実戦では
+   * 別ヒットとして数えない）」かどうかを編集する。trueの間、ダメージ・ゲージの自動計算は
+   * 直前ノードぶんを自動的に除外する（types.tsのMoveDefinition.excludesPrecedingMoveFromDamage参照）
+   */
+  setMoveDefinitionExcludesPrecedingMoveFromDamage: (
+    characterId: string,
+    moveId: string,
+    excludesPrecedingMoveFromDamage: boolean,
+  ) => void;
+  /**
+   * 必殺技のコマンド（レバー入力の方向シーケンス＋ボタン種別）を編集する。「コマンド表示」
+   * 機能（専門用語なしで矢印＋色付きボタンでコンボを見せる）用。undefinedでコマンド未設定に戻す
+   */
+  setMoveDefinitionCommand: (
+    characterId: string,
+    moveId: string,
+    command: MoveCommand | undefined,
   ) => void;
 
   // コンボ木（1キャラにつき複数持てる。始動技ごとに1本）
@@ -637,6 +992,26 @@ export type AppState = {
   setNodeUsesOD: (characterId: string, treeId: string, nodeId: string, usesOD: boolean) => void;
 
   /**
+   * moveNameが「弱K/中K」のように「/」区切りで複数の行動を束ねたノードで、実際に使った
+   * 1つを記録する。終端かどうかに関わらずノードならどこでも設定できる（types.tsの
+   * MoveNode.resolvedBundledMoveName参照）。nullで未選択に戻す
+   */
+  setNodeResolvedBundledMoveName: (
+    characterId: string,
+    treeId: string,
+    nodeId: string,
+    resolvedBundledMoveName: string | null,
+  ) => void;
+
+  /** moveNameを「/」区切りで束ねた理由のメモ（types.tsのMoveNode.bundleNote参照）。nullで未入力に戻す */
+  setNodeBundleNote: (
+    characterId: string,
+    treeId: string,
+    nodeId: string,
+    bundleNote: string | null,
+  ) => void;
+
+  /**
    * 複数ヒット技で実際に当たった段番号の一覧（1始まり）を丸ごと差し替える。
    * 空配列またはnullを渡すと「全段当たった」扱い（未設定と同じ）に戻す
    */
@@ -653,6 +1028,46 @@ export type AppState = {
     treeId: string,
     nodeId: string,
     recordsBranchStats: boolean,
+  ) => void;
+
+  // ── 置き攻め木（1キャラにつき複数持てる、コンボ木とは独立した森）─────────────
+  // コンボ木のcreateComboTree/deleteComboTree/moveComboTree/renameComboTreeと
+  // 同じ考え方。2026-10-09ユーザー要望：置き攻めをキャラクター横断の共有ライブラリとして
+  // 木構造で管理し、コンボごとに再登録しなくて済むようにする
+  createOkizemeTree: (characterId: string, label: string) => string;
+  deleteOkizemeTree: (characterId: string, treeId: string) => void;
+  moveOkizemeTree: (characterId: string, treeId: string, direction: 'up' | 'down') => void;
+  renameOkizemeTree: (characterId: string, treeId: string, label: string) => void;
+
+  addOkizemeChildNode: (
+    characterId: string,
+    treeId: string,
+    parentId: string,
+    label: string,
+  ) => string;
+
+  deleteOkizemeNode: (characterId: string, treeId: string, nodeId: string) => void;
+
+  moveOkizemeNode: (
+    characterId: string,
+    treeId: string,
+    nodeId: string,
+    targetParentId: string,
+    toIndex?: number,
+  ) => void;
+
+  updateOkizemeNodeLabel: (characterId: string, treeId: string, nodeId: string, label: string) => void;
+  updateOkizemeNodeSpecialNote: (
+    characterId: string,
+    treeId: string,
+    nodeId: string,
+    specialNote: string,
+  ) => void;
+  updateOkizemeNodeStats: (
+    characterId: string,
+    treeId: string,
+    nodeId: string,
+    stats: OkizemeStats,
   ) => void;
 
   // ──「枝を選んでまとめてコピー」機能 ─────────────────────────────────
@@ -680,6 +1095,27 @@ export type AppState = {
    * 範囲を選ばせず、常にグループ全体をコピーできるようにする
    */
   copyGroupToClipboard: (characterId: string, occurrenceRootNodeId: string) => void;
+
+  /**
+   * グループ画面で、複数の既存グループ（の特定の出現箇所）を選んで1つの新しいグループに
+   * 統合するための選択状態。occurrenceRootNodeId（各出現箇所の先頭ノードid）の集合
+   * （2026-11-05ユーザー要望：SA1/SA2/SA3のように別々に作った複数のグループを、
+   * 1つの折りたたみピルとして呼び出せるようにしたい）
+   */
+  groupMergeSelectedIds: string[];
+  toggleGroupMergeSelection: (occurrenceRootNodeId: string) => void;
+  clearGroupMergeSelection: () => void;
+  /**
+   * groupMergeSelectedIdsで選んだ各出現箇所の内容（分岐を含む）を複製し、すべて新しい
+   * 1つのgroupIdへ付け替えた上で、束ねるための仮の分岐点ノード（技名は新グループ名
+   * そのもの。技データには存在しない名前のため、ダメージ等の自動計算には影響しない）の
+   * 子として組み立て、クリップボードへ入れる。元の各グループは一切変更しない（非破壊）。
+   * isReusable=falseなら、作成したグループにisTemporary: trueを付ける（グループタブの
+   * 一覧には出てこなくなるが、木の中での折りたたみピル表示自体は通常通り機能する）。
+   * 呼び出し側は、サイドドロワーに現れるクリップボードをコンボ画面でドラッグ＆ドロップして
+   * 挿入する（2026-11-05ユーザー要望）
+   */
+  confirmGroupMerge: (characterId: string, name: string, isReusable: boolean) => void;
 
   // ──「共通区間を名前付きグループとして折りたたむ」機能 ────────────────────
   // グループ化モード: 1つ以上の「枝」（あるノードを起点に、そこから続く一本道＝分岐なしの
@@ -718,6 +1154,12 @@ export type AppState = {
   detachNodeFromGroup: (characterId: string, treeId: string, nodeId: string) => void;
   /** 名前付きグループの名前を変更する（groupIdは変えないため、全出現箇所に一括で反映される） */
   renameComboGroup: (characterId: string, groupId: string, name: string) => void;
+  /**
+   * 名前付きグループの「用途」を設定・変更する（空文字なら解除）。グループ表示モードで、
+   * 同じ用途文字列を持つグループは縦に積まず1つの横並びブロックにまとめて表示される
+   * （2026-10-14ユーザー要望）
+   */
+  setComboGroupPurpose: (characterId: string, groupId: string, purpose: string) => void;
 
   /** 折りたたまれた区間のうち、展開表示中のものの先頭ノードIDの一覧（出現箇所ごとに独立） */
   expandedGroupIds: string[];
@@ -725,6 +1167,23 @@ export type AppState = {
   /** 全グループを畳んだ状態に戻す（キャラクター切り替え時に前のキャラの展開状態が
    * 引き継がれてしまうのを防ぐ用途。expandedGroupIdsはキャラクターをまたぐ共通stateのため） */
   collapseAllGroups: () => void;
+
+  // ── 置き攻め木の名前付きグループ（コンボ側と同じ機能のOkizemeNode向け並行実装。
+  //    groupModeActive等の選択state・6つの操作アクション・expandedGroupIdsはコンボ側と
+  //    共用する（ノードIDのリスト操作だけで木の種類に依存しないため。一度に片方の木しか
+  //    グループ化できない前提とも自然に合う）。実際に木を読み書きする以下の5つだけ、
+  //    OkizemeNode向けに新設する（2026-10-13ユーザー要望） ──
+  /** 確定済みの枝＋今編集中の枝、すべてに名前を付けて確定する。同名の既存グループがあれば使い回す */
+  confirmOkizemeGroupSelection: (characterId: string, name: string) => void;
+  /** 指定ノードを含む「同じgroupIdが連続する区間」全体のグループ化を解除する */
+  ungroupOkizemeNode: (characterId: string, treeId: string, nodeId: string) => void;
+  /** 指定ノードと、その同じgroupIdを持つ子孫だけをグループから切り離す（祖先は解除しない） */
+  detachOkizemeNodeFromGroup: (characterId: string, treeId: string, nodeId: string) => void;
+  /** 名前付きグループの名前を変更する（groupIdは変えないため、全出現箇所に一括で反映される） */
+  renameOkizemeGroup: (characterId: string, groupId: string, name: string) => void;
+  /** 折りたたまれた区間の展開/折りたたみを切り替える。置き攻め木には個別ノードの折りたたみ
+   * （collapsedNodeIds）が無いため、combo側のtoggleGroupExpandedと違い単純なon/offだけでよい */
+  toggleOkizemeGroupExpanded: (pillId: string) => void;
 
   // ──「一致箇所への一括反映」機能 ────────────────────────────────
   // パターン選択モード: グループ化モードと同じ操作感で、起点から続く分岐のない一本道を
@@ -855,6 +1314,12 @@ export const useAppStore = create<AppState>()(
         set((state) => ({
           theme: state.theme === 'dark' ? 'light' : 'dark',
         }));
+      },
+
+      commandDisplayMode: false,
+
+      toggleCommandDisplayMode: () => {
+        set((state) => ({ commandDisplayMode: !state.commandDisplayMode }));
       },
 
       isPatchNotesModalOpen: false,
@@ -990,17 +1455,39 @@ export const useAppStore = create<AppState>()(
 
       renameMoveDefinition: (characterId, moveId, name) => {
         set((state) => ({
-          characters: state.characters.map((character) =>
-            character.id === characterId
-              ? {
-                  ...character,
-                  moveList: character.moveList.map((move) =>
-                    move.id === moveId ? { ...move, name } : move,
-                  ),
-                  updatedAt: new Date().toISOString(),
+          characters: state.characters.map((character) => {
+            if (character.id !== characterId) return character;
+
+            const target = character.moveList.find((move) => move.id === moveId);
+            if (!target) return character;
+
+            const oldName = target.name;
+            if (!oldName || oldName === name) {
+              return {
+                ...character,
+                moveList: character.moveList.map((move) =>
+                  move.id === moveId ? { ...move, name } : move,
+                ),
+                updatedAt: new Date().toISOString(),
+              };
+            }
+
+            return {
+              ...character,
+              moveList: character.moveList.map((move) => {
+                if (move.id === moveId) return { ...move, name };
+                if (move.requiredPrecedingMoveName === oldName) {
+                  return { ...move, requiredPrecedingMoveName: name };
                 }
-              : character,
-          ),
+                return move;
+              }),
+              comboTrees: character.comboTrees.map((tree) => ({
+                ...tree,
+                root: renameMoveNameInTree(tree.root, oldName, name),
+              })),
+              updatedAt: new Date().toISOString(),
+            };
+          }),
         }));
       },
 
@@ -1070,6 +1557,60 @@ export const useAppStore = create<AppState>()(
         }));
       },
 
+      setMoveDefinitionRequiredPrecedingMoveStrength: (characterId, moveId, requiredPrecedingMoveStrength) => {
+        set((state) => ({
+          characters: state.characters.map((character) =>
+            character.id === characterId
+              ? {
+                  ...character,
+                  moveList: character.moveList.map((move) =>
+                    move.id === moveId ? { ...move, requiredPrecedingMoveStrength } : move,
+                  ),
+                  updatedAt: new Date().toISOString(),
+                }
+              : character,
+          ),
+        }));
+      },
+
+      setMoveDefinitionExcludesPrecedingMoveFromDamage: (
+        characterId,
+        moveId,
+        excludesPrecedingMoveFromDamage,
+      ) => {
+        set((state) => ({
+          characters: state.characters.map((character) =>
+            character.id === characterId
+              ? {
+                  ...character,
+                  moveList: character.moveList.map((move) =>
+                    move.id === moveId
+                      ? { ...move, excludesPrecedingMoveFromDamage: excludesPrecedingMoveFromDamage || undefined }
+                      : move,
+                  ),
+                  updatedAt: new Date().toISOString(),
+                }
+              : character,
+          ),
+        }));
+      },
+
+      setMoveDefinitionFixedStrength: (characterId, moveId, fixedStrength) => {
+        set((state) => ({
+          characters: state.characters.map((character) =>
+            character.id === characterId
+              ? {
+                  ...character,
+                  moveList: character.moveList.map((move) =>
+                    move.id === moveId ? { ...move, fixedStrength } : move,
+                  ),
+                  updatedAt: new Date().toISOString(),
+                }
+              : character,
+          ),
+        }));
+      },
+
       setMoveDefinitionRequiredPrecedingMoveName: (characterId, moveId, requiredPrecedingMoveName) => {
         set((state) => ({
           characters: state.characters.map((character) =>
@@ -1080,6 +1621,22 @@ export const useAppStore = create<AppState>()(
                     move.id === moveId
                       ? { ...move, requiredPrecedingMoveName: requiredPrecedingMoveName || undefined }
                       : move,
+                  ),
+                  updatedAt: new Date().toISOString(),
+                }
+              : character,
+          ),
+        }));
+      },
+
+      setMoveDefinitionCommand: (characterId, moveId, command) => {
+        set((state) => ({
+          characters: state.characters.map((character) =>
+            character.id === characterId
+              ? {
+                  ...character,
+                  moveList: character.moveList.map((move) =>
+                    move.id === moveId ? { ...move, command } : move,
                   ),
                   updatedAt: new Date().toISOString(),
                 }
@@ -1126,6 +1683,35 @@ export const useAppStore = create<AppState>()(
                       ...move,
                       specialVariantsByStrength:
                         Object.keys(nextByStrength).length > 0 ? nextByStrength : undefined,
+                    };
+                  }),
+                  updatedAt: new Date().toISOString(),
+                }
+              : character,
+          ),
+        }));
+      },
+
+      setMoveDefinitionSpecialVariantButtonStrength: (characterId, moveId, variant, buttonStrength) => {
+        set((state) => ({
+          characters: state.characters.map((character) =>
+            character.id === characterId
+              ? {
+                  ...character,
+                  moveList: character.moveList.map((move) => {
+                    if (move.id !== moveId) return move;
+
+                    const nextOverrides = { ...move.specialVariantButtonStrengths };
+                    if (buttonStrength) {
+                      nextOverrides[variant] = buttonStrength;
+                    } else {
+                      delete nextOverrides[variant];
+                    }
+
+                    return {
+                      ...move,
+                      specialVariantButtonStrengths:
+                        Object.keys(nextOverrides).length > 0 ? nextOverrides : undefined,
                     };
                   }),
                   updatedAt: new Date().toISOString(),
@@ -1445,6 +2031,28 @@ export const useAppStore = create<AppState>()(
         }));
       },
 
+      setNodeResolvedBundledMoveName: (characterId, treeId, nodeId, resolvedBundledMoveName) => {
+        set((state) => ({
+          characters: updateComboTreeRoot(state.characters, characterId, treeId, (root) =>
+            mapMoveNode(root, nodeId, (node) => ({
+              ...node,
+              resolvedBundledMoveName: resolvedBundledMoveName ?? undefined,
+            })),
+          ),
+        }));
+      },
+
+      setNodeBundleNote: (characterId, treeId, nodeId, bundleNote) => {
+        set((state) => ({
+          characters: updateComboTreeRoot(state.characters, characterId, treeId, (root) =>
+            mapMoveNode(root, nodeId, (node) => ({
+              ...node,
+              bundleNote: bundleNote ?? undefined,
+            })),
+          ),
+        }));
+      },
+
       setNodeHitIndices: (characterId, treeId, nodeId, hitIndices) => {
         set((state) => ({
           characters: updateComboTreeRoot(state.characters, characterId, treeId, (root) =>
@@ -1463,6 +2071,191 @@ export const useAppStore = create<AppState>()(
               ...node,
               recordsBranchStats: recordsBranchStats ? true : undefined,
             })),
+          ),
+        }));
+      },
+
+      // ── 置き攻め木 ──────────────────────────────────────────────────
+
+      createOkizemeTree: (characterId, label) => {
+        const { nickname } = get();
+        const trimmedLabel = label.trim() || '無題の木';
+        const newTree: OkizemeTree = {
+          id: makeId(),
+          label: trimmedLabel,
+          root: makeOkizemeNode(trimmedLabel, nickname),
+        };
+
+        set((state) => ({
+          characters: state.characters.map((character) =>
+            character.id === characterId
+              ? {
+                  ...character,
+                  okizemeTrees: [...character.okizemeTrees, newTree],
+                  updatedAt: new Date().toISOString(),
+                }
+              : character,
+          ),
+        }));
+
+        return newTree.id;
+      },
+
+      deleteOkizemeTree: (characterId, treeId) => {
+        set((state) => {
+          const character = state.characters.find((item) => item.id === characterId);
+          const deletedTree = character?.okizemeTrees.find((tree) => tree.id === treeId) ?? null;
+          const selectedNodeBelongsToDeletedTree =
+            deletedTree !== null &&
+            state.selectedNodeId !== null &&
+            findNode(deletedTree.root, state.selectedNodeId) !== null;
+
+          return {
+            characters: state.characters.map((item) =>
+              item.id === characterId
+                ? {
+                    ...item,
+                    okizemeTrees: item.okizemeTrees.filter((tree) => tree.id !== treeId),
+                    updatedAt: new Date().toISOString(),
+                  }
+                : item,
+            ),
+            selectedNodeId: selectedNodeBelongsToDeletedTree ? null : state.selectedNodeId,
+          };
+        });
+      },
+
+      moveOkizemeTree: (characterId, treeId, direction) => {
+        set((state) => ({
+          characters: state.characters.map((character) => {
+            if (character.id !== characterId) return character;
+
+            const index = character.okizemeTrees.findIndex((tree) => tree.id === treeId);
+            const targetIndex = direction === 'up' ? index - 1 : index + 1;
+            if (index === -1 || targetIndex < 0 || targetIndex >= character.okizemeTrees.length) {
+              return character;
+            }
+
+            const okizemeTrees = [...character.okizemeTrees];
+            [okizemeTrees[index], okizemeTrees[targetIndex]] = [okizemeTrees[targetIndex], okizemeTrees[index]];
+
+            return { ...character, okizemeTrees, updatedAt: new Date().toISOString() };
+          }),
+        }));
+      },
+
+      renameOkizemeTree: (characterId, treeId, label) => {
+        const trimmedLabel = label.trim() || '無題の木';
+
+        set((state) => ({
+          characters: state.characters.map((character) => {
+            if (character.id !== characterId) return character;
+
+            return {
+              ...character,
+              updatedAt: new Date().toISOString(),
+              okizemeTrees: character.okizemeTrees.map((tree) =>
+                tree.id === treeId ? { ...tree, label: trimmedLabel } : tree,
+              ),
+            };
+          }),
+        }));
+      },
+
+      addOkizemeChildNode: (characterId, treeId, parentId, label) => {
+        const { nickname } = get();
+        const newNode = makeOkizemeNode(label, nickname);
+
+        set((state) => ({
+          characters: updateOkizemeTreeRoot(state.characters, characterId, treeId, (root) =>
+            mapOkizemeNode(root, parentId, (node) => {
+              // 親がグループ化された枝の一員なら、新しく足す子も自動的に同じグループへ
+              // 組み込む（combo側のaddChildNodeと同じ考え方。2026-10-13ユーザー要望）
+              const childNode: OkizemeNode = { ...newNode, groupId: node.groupId };
+              return { ...node, children: [...node.children, childNode] };
+            }),
+          ),
+        }));
+
+        return newNode.id;
+      },
+
+      deleteOkizemeNode: (characterId, treeId, nodeId) => {
+        set((state) => ({
+          characters: updateOkizemeTreeRoot(state.characters, characterId, treeId, (root) =>
+            root.id === nodeId ? root : removeOkizemeNode(root, nodeId),
+          ),
+          selectedNodeId: state.selectedNodeId === nodeId ? null : state.selectedNodeId,
+        }));
+      },
+
+      moveOkizemeNode: (characterId, treeId, nodeId, targetParentId, toIndex) => {
+        set((state) => {
+          const character = state.characters.find((item) => item.id === characterId);
+          const tree = character?.okizemeTrees.find((item) => item.id === treeId);
+          if (!tree) return state;
+          if (tree.root.id === nodeId) return state; // rootは動かせない
+
+          const draggedNode = findNode(tree.root, nodeId);
+          if (!draggedNode) return state;
+
+          const isCyclic = (node: OkizemeNode): boolean => {
+            if (node.id === targetParentId) return true;
+            return node.children.some(isCyclic);
+          };
+          if (isCyclic(draggedNode)) return state;
+
+          const targetParent = findNode(tree.root, targetParentId);
+          if (!targetParent) return state;
+
+          const draggedParentInfo = findOkizemeNodeParent(tree.root, nodeId);
+          const isSameParent = draggedParentInfo?.parent.id === targetParentId;
+          const oldIndex = draggedParentInfo?.index ?? -1;
+
+          let nextRoot = removeOkizemeNode(tree.root, nodeId);
+
+          nextRoot = mapOkizemeNode(nextRoot, targetParentId, (node) => {
+            const children = [...node.children];
+
+            if (toIndex !== undefined) {
+              let insertIndex = toIndex;
+              if (isSameParent && oldIndex !== -1 && oldIndex < insertIndex) {
+                insertIndex -= 1;
+              }
+              children.splice(insertIndex, 0, draggedNode);
+            } else {
+              children.push(draggedNode);
+            }
+
+            return { ...node, children };
+          });
+
+          return {
+            characters: updateOkizemeTreeRoot(state.characters, characterId, treeId, () => nextRoot),
+          };
+        });
+      },
+
+      updateOkizemeNodeLabel: (characterId, treeId, nodeId, label) => {
+        set((state) => ({
+          characters: updateOkizemeTreeRoot(state.characters, characterId, treeId, (root) =>
+            mapOkizemeNode(root, nodeId, (node) => ({ ...node, label: label.trim() || '（名称未設定）' })),
+          ),
+        }));
+      },
+
+      updateOkizemeNodeSpecialNote: (characterId, treeId, nodeId, specialNote) => {
+        set((state) => ({
+          characters: updateOkizemeTreeRoot(state.characters, characterId, treeId, (root) =>
+            mapOkizemeNode(root, nodeId, (node) => ({ ...node, specialNote })),
+          ),
+        }));
+      },
+
+      updateOkizemeNodeStats: (characterId, treeId, nodeId, stats) => {
+        set((state) => ({
+          characters: updateOkizemeTreeRoot(state.characters, characterId, treeId, (root) =>
+            mapOkizemeNode(root, nodeId, (node) => ({ ...node, stats })),
           ),
         }));
       },
@@ -1580,6 +2373,85 @@ export const useAppStore = create<AppState>()(
           });
 
           return { clipboard: [collectGroupSubtree(found.node)] };
+        });
+      },
+
+      groupMergeSelectedIds: [],
+
+      toggleGroupMergeSelection: (occurrenceRootNodeId) => {
+        set((state) => ({
+          groupMergeSelectedIds: state.groupMergeSelectedIds.includes(occurrenceRootNodeId)
+            ? state.groupMergeSelectedIds.filter((id) => id !== occurrenceRootNodeId)
+            : [...state.groupMergeSelectedIds, occurrenceRootNodeId],
+        }));
+      },
+
+      clearGroupMergeSelection: () => {
+        set({ groupMergeSelectedIds: [] });
+      },
+
+      confirmGroupMerge: (characterId, name, isReusable) => {
+        set((state) => {
+          const trimmedName = name.trim();
+          const character = state.characters.find((item) => item.id === characterId);
+          if (!character || !trimmedName || state.groupMergeSelectedIds.length === 0) {
+            return { groupMergeSelectedIds: [] };
+          }
+
+          const newGroupId =
+            character.namedComboGroups.find((group) => group.name === trimmedName)?.id ?? makeId();
+
+          // 統合後のグループIDへ、部分木全体（分岐も含む）のgroupIdを一括で付け替える
+          const retagGroupId = (node: MoveNode): MoveNode => ({
+            ...node,
+            groupId: newGroupId,
+            children: node.children.map(retagGroupId),
+          });
+
+          const branches: MoveNode[] = [];
+          state.groupMergeSelectedIds.forEach((occurrenceRootNodeId) => {
+            const found = findNodeInComboTrees(character.comboTrees, occurrenceRootNodeId);
+            if (!found) return;
+            const groupId = found.node.groupId;
+            if (!groupId) return;
+
+            // copyGroupToClipboardと同じ考え方：出現箇所以下、同じgroupIdを持つ子孫だけを
+            // （分岐も含めて）複製する
+            const collectGroupSubtree = (node: MoveNode): MoveNode => ({
+              ...node,
+              children: node.children.filter((child) => child.groupId === groupId).map(collectGroupSubtree),
+            });
+
+            branches.push(retagGroupId(collectGroupSubtree(found.node)));
+          });
+
+          if (branches.length === 0) return { groupMergeSelectedIds: [] };
+
+          // 束ねるための仮の分岐点ノード。技名は新グループ名そのものにしておく（技データには
+          // 存在しない名前なので未登録技扱いになり、ダメージ等の自動計算には影響しない。折りたたみ
+          // 表示中はどのみちグループ名で上書き表示される）
+          const anchor: MoveNode = {
+            ...makeMoveNode(trimmedName, [], state.nickname),
+            groupId: newGroupId,
+            children: branches,
+          };
+
+          const groupAlreadyExists = character.namedComboGroups.some((group) => group.id === newGroupId);
+          const nextCharacters = groupAlreadyExists
+            ? state.characters
+            : state.characters.map((item) =>
+                item.id === characterId
+                  ? {
+                      ...item,
+                      namedComboGroups: [
+                        ...item.namedComboGroups,
+                        { id: newGroupId, name: trimmedName, isTemporary: isReusable ? undefined : true },
+                      ],
+                    }
+                  : item,
+              );
+
+          return { characters: nextCharacters, clipboard: [anchor], groupMergeSelectedIds: [] };
         });
       },
 
@@ -1828,6 +2700,27 @@ export const useAppStore = create<AppState>()(
         });
       },
 
+      setComboGroupPurpose: (characterId, groupId, purpose) => {
+        set((state) => {
+          const trimmedPurpose = purpose.trim();
+
+          return {
+            characters: state.characters.map((character) =>
+              character.id === characterId
+                ? {
+                    ...character,
+                    namedComboGroups: character.namedComboGroups.map((group) =>
+                      group.id === groupId
+                        ? { ...group, purpose: trimmedPurpose || undefined }
+                        : group,
+                    ),
+                  }
+                : character,
+            ),
+          };
+        });
+      },
+
       expandedGroupIds: [],
 
       collapseAllGroups: () => {
@@ -1859,6 +2752,154 @@ export const useAppStore = create<AppState>()(
             collapsedNodeIds: state.collapsedNodeIds.filter((id) => !memberIds.includes(id)),
           };
         });
+      },
+
+      confirmOkizemeGroupSelection: (characterId, name) => {
+        set((state) => {
+          const { groupModeAnchorId, groupSelectedIds, groupModeRuns } = state;
+          const trimmedName = name.trim();
+          const resetState = {
+            groupModeActive: false,
+            groupModeAnchorId: null,
+            groupSelectedIds: [],
+            groupModeRuns: [],
+            expandedGroupIds: [],
+          };
+
+          const allRuns = groupModeAnchorId
+            ? [...groupModeRuns, { anchorId: groupModeAnchorId, selectedIds: groupSelectedIds }]
+            : groupModeRuns;
+
+          if (allRuns.length === 0 || !trimmedName) return resetState;
+
+          const character = state.characters.find((item) => item.id === characterId);
+          if (!character) return resetState;
+
+          const existingGroup = character.namedOkizemeGroups.find((group) => group.name === trimmedName);
+          const groupId = existingGroup?.id ?? makeId();
+
+          // 枝ごとに別の木へ属していることもあるため、枝ごとに所属する木を探して反映する
+          let nextCharacters = state.characters;
+          for (const run of allRuns) {
+            const found = findNodeInOkizemeTrees(character.okizemeTrees, run.anchorId);
+            if (!found) continue;
+
+            const memberIds = [run.anchorId, ...run.selectedIds];
+            nextCharacters = updateOkizemeTreeRoot(nextCharacters, characterId, found.tree.id, (root) =>
+              memberIds.reduce((r, id) => mapOkizemeNode(r, id, (node) => ({ ...node, groupId })), root),
+            );
+          }
+
+          if (!existingGroup) {
+            nextCharacters = nextCharacters.map((item) =>
+              item.id === characterId
+                ? { ...item, namedOkizemeGroups: [...item.namedOkizemeGroups, { id: groupId, name: trimmedName }] }
+                : item,
+            );
+          }
+
+          return { characters: nextCharacters, ...resetState };
+        });
+      },
+
+      ungroupOkizemeNode: (characterId, treeId, nodeId) => {
+        set((state) => {
+          const character = state.characters.find((item) => item.id === characterId);
+          const tree = character?.okizemeTrees.find((item) => item.id === treeId);
+          const node = tree ? findNode(tree.root, nodeId) : null;
+          const groupId = node?.groupId;
+          if (!tree || !groupId) return state;
+
+          const parentOf = buildParentMap(tree.root);
+
+          // nodeIdを含む「同じgroupIdが連続する区間」を上下に辿って特定する
+          const memberIds = new Set<string>([nodeId]);
+
+          let ancestorCursor = parentOf.get(nodeId);
+          while (ancestorCursor) {
+            const ancestorNode = findNode(tree.root, ancestorCursor);
+            if (!ancestorNode || ancestorNode.groupId !== groupId) break;
+            memberIds.add(ancestorNode.id);
+            ancestorCursor = parentOf.get(ancestorCursor);
+          }
+
+          const collectDescendants = (current: OkizemeNode) => {
+            current.children.forEach((child) => {
+              if (child.groupId !== groupId) return;
+              memberIds.add(child.id);
+              collectDescendants(child);
+            });
+          };
+          collectDescendants(node);
+
+          const nextRoot = Array.from(memberIds).reduce(
+            (root, id) => mapOkizemeNode(root, id, (n) => ({ ...n, groupId: undefined })),
+            tree.root,
+          );
+
+          return {
+            characters: updateOkizemeTreeRoot(state.characters, characterId, treeId, () => nextRoot),
+          };
+        });
+      },
+
+      detachOkizemeNodeFromGroup: (characterId, treeId, nodeId) => {
+        set((state) => {
+          const character = state.characters.find((item) => item.id === characterId);
+          const tree = character?.okizemeTrees.find((item) => item.id === treeId);
+          const node = tree ? findNode(tree.root, nodeId) : null;
+          const groupId = node?.groupId;
+          if (!tree || !node || !groupId) return state;
+
+          // このノード自身と、同じgroupIdが連続する子孫だけを対象にする（祖先は辿らない）
+          const memberIds = new Set<string>([nodeId]);
+
+          const collectDescendants = (current: OkizemeNode) => {
+            current.children.forEach((child) => {
+              if (child.groupId !== groupId) return;
+              memberIds.add(child.id);
+              collectDescendants(child);
+            });
+          };
+          collectDescendants(node);
+
+          const nextRoot = Array.from(memberIds).reduce(
+            (root, id) => mapOkizemeNode(root, id, (n) => ({ ...n, groupId: undefined })),
+            tree.root,
+          );
+
+          return {
+            characters: updateOkizemeTreeRoot(state.characters, characterId, treeId, () => nextRoot),
+          };
+        });
+      },
+
+      renameOkizemeGroup: (characterId, groupId, name) => {
+        set((state) => {
+          const trimmedName = name.trim();
+          if (!trimmedName) return state;
+
+          return {
+            characters: state.characters.map((character) =>
+              character.id === characterId
+                ? {
+                    ...character,
+                    namedOkizemeGroups: character.namedOkizemeGroups.map((group) =>
+                      group.id === groupId ? { ...group, name: trimmedName } : group,
+                    ),
+                  }
+                : character,
+            ),
+          };
+        });
+      },
+
+      toggleOkizemeGroupExpanded: (pillId) => {
+        set((state) => ({
+          expandedGroupIds: state.expandedGroupIds.includes(pillId)
+            ? state.expandedGroupIds.filter((id) => id !== pillId)
+            : [...state.expandedGroupIds, pillId],
+        }));
       },
 
       // ──「一致箇所への一括反映」機能 ────────────────────────────────
@@ -2188,6 +3229,7 @@ export const useAppStore = create<AppState>()(
 
       partialize: (state) => ({
         theme: state.theme,
+        commandDisplayMode: state.commandDisplayMode,
         isGuest: state.isGuest,
         // チュートリアル用キャラクターは編集内容を保存しない（アプリを開くたびに
         // 必ず新品の状態に戻したいため）。永続化対象からは常に除外する
@@ -2214,11 +3256,24 @@ export const useAppStore = create<AppState>()(
         // 保存済みデータが壊れている/空の場合は初期ロースターにフォールバックする。
         // SA1〜3の初期枠はこの機能の実装後に追加されたため、それより前に保存された
         // キャラには入っていない。読み込み時に不足していれば補完する
-        const restoredCharacters = (
+        const migratedCharacters = (
           Array.isArray(persisted?.characters) && persisted.characters.length > 0
             ? persisted.characters.map(migrateLegacyCharacter)
             : currentState.characters
         ).filter((character) => character.id !== TUTORIAL_CHARACTER_ID);
+
+        // ロースターに後から追加されたキャラ（例: アルジュン）は、既にcharactersを
+        // 保存済みの既存ユーザーのlocalStorageには入っていない。不足分だけ
+        // createInitialCharacterRoster()側から補完する（2026-10-15ユーザー要望：
+        // 新キャラ追加時、既存の保存データを持つユーザーにも反映されるようにする）
+        const existingIds = new Set(migratedCharacters.map((character) => character.id));
+        const missingRosterCharacters = createInitialCharacterRoster().filter(
+          (character) => !existingIds.has(character.id),
+        );
+        const restoredCharacters = [...migratedCharacters, ...missingRosterCharacters].map((character) => ({
+          ...character,
+          moveList: resolveMoveListForLoad(character.moveList, character.id),
+        }));
 
         const baseMoveStatsDatabase =
           canEditMoveStatsLocally() && persisted?.moveStatsDatabase

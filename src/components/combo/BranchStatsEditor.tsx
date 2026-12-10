@@ -3,11 +3,20 @@
 // （表示するかどうかの判断は呼び出し側で行う。src/components/combo/SideDrawerPanel.tsx を参照）。
 
 import { useEffect, useMemo, useState } from 'react';
-import type { CSSProperties } from 'react';
-import type { BranchStartHitCondition, ComboBranchStats, FinishingMoveOption, Rating5 } from '../../types';
+import type { CSSProperties, ReactNode } from 'react';
+import type {
+  BranchStartHitCondition,
+  ComboBranchStats,
+  FinishingMoveOption,
+  OkizemeTree,
+  Rating5,
+} from '../../types';
 import type { DamageBreakdown, DamageBreakdownEntry, GaugeStep, OdLevelConstraint } from '../../utils/comboGaugeCalc';
 import { DEFAULT_BRANCH_STATS, createDefaultFinishingMoveOption } from '../../utils/branchStatsDefaults';
 import { calculateWeightedOverallRating } from '../../utils/overallRating';
+import { findNodeInOkizemeTrees } from '../../utils/okizemeTreeSearch';
+import { findMatchingFrameRating } from '../../utils/okizemeFrameRating';
+import { OkizemeLibraryPicker } from './OkizemeLibraryPicker';
 import {
   expandStarterMoveOptions,
   parseStarterMoveChain,
@@ -91,6 +100,16 @@ type Props = {
   // 「コンボの情報」欄は初見の情報量を減らす目的で使う（呼び出し側のSideDrawerPanel.tsxが
   // characterIdで判定して渡す。2026-08-27ユーザー指定）
   hideEmptyFields?: boolean;
+  // このノードが「コンボ終了」属性を持ち、かつこの後にもノードが続いている場合のみtrue。
+  // 「起き攻め内容」評価は、起き攻めを挟んで2本目のコンボへ繋がる場面でのみ意味を持つため、
+  // この条件の時だけ表示する（2026-10-09ユーザー要望。呼び出し側のSideDrawerPanel.tsxが
+  // 選択中ノードのattributes/childrenから判定して渡す）
+  okizemeRatingApplicable?: boolean;
+  // 置き攻めライブラリ（Character.okizemeTrees）全体。「普通の置き攻め」選択時の
+  // OkizemeLibraryPickerと、選んだノードのframeRatingsからplusFrameに対応する評価を
+  // okizemeRatingへ同期する処理で使う（2026-10-09ユーザー要望）。呼び出し側の
+  // SideDrawerPanel.tsxがmoveListと同じ要領で渡す
+  okizemeTrees?: OkizemeTree[];
   // root（始動技）がMoveNode.startingMoveOptionsを持つ「汎用コンボ」の場合にのみ渡される
   // 候補一覧。渡された場合、この枝で実際に使った始動技を選ばせるUIを表示する
   // （選ぶまではダメージ・ゲージの自動計算が行われない。src/utils/comboGaugeCalc.ts参照）
@@ -163,6 +182,8 @@ export function BranchStatsEditor({
   odUsagesOnPath = [],
   onChangeOdUsage,
   hideEmptyFields = false,
+  okizemeRatingApplicable = false,
+  okizemeTrees = [],
   starterMoveOptions = [],
   starterMoveCancelInfo = null,
 }: Props) {
@@ -177,6 +198,10 @@ export function BranchStatsEditor({
   // trueは1ノードずつの内訳（読み取り専用のテキスト表示に切り替わる）
   const [isDGaugeBreakdownMode, setIsDGaugeBreakdownMode] = useState(false);
   const [isSaGaugeBreakdownMode, setIsSaGaugeBreakdownMode] = useState(false);
+  // 総合評価の内訳（ダメージ/Dゲージ/SAゲージ/運び/難易度の5項目）は、常に見せると
+  // 情報量が多すぎるため、総合評価だけ常時表示しデフォルトで畳んでおく（上の2つと
+  // 同じ「合計⇄内訳」の考え方。2026-10-16ユーザー要望：「表示するものを増やしすぎない」）
+  const [isRatingBreakdownMode, setIsRatingBreakdownMode] = useState(false);
   // 「この後に繋ぐこともある技」を新しく1件追加するための下書き。null＝追加中でない
   // （「+ 技を追加」を押すとnameが空文字の下書きを作る）。MoveNamePickerは「技を選ぶ→
   // 特殊性能を選ぶ」のように複数回onChangeが呼ばれることがあるため（例: Lv.違いのSA）、
@@ -276,6 +301,38 @@ export function BranchStatsEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readOnly, satisfiesRequirement, effectiveRequiredCondition]);
 
+  // 「普通の置き攻め」選択時、ライブラリ側で選んだノード本体。見つからない（削除済み等）場合はnull
+  const linkedOkizemeEntry = useMemo(
+    () =>
+      stats.linkedOkizemeNodeRef
+        ? findNodeInOkizemeTrees(okizemeTrees, stats.linkedOkizemeNodeRef.nodeId)
+        : null,
+    [stats.linkedOkizemeNodeRef, okizemeTrees],
+  );
+
+  // ライブラリ側のノードのframeRatingsのうち、このノード自身のplusFrame（有利フレーム）を
+  // 含む帯。見つからない（plusFrame未入力、または該当する帯が無い＝空振りする可能性がある
+  // フレーム）場合はundefined（2026-10-13ユーザー要望：帯ごとに評価を分けられるようにした
+  // ことに伴い、単一のevaluationRatingではなくplusFrameでの照合に変更）
+  const matchedFrameRating = useMemo(() => {
+    if (!linkedOkizemeEntry || stats.plusFrame === null) return undefined;
+    return findMatchingFrameRating(linkedOkizemeEntry.node.stats.frameRatings, stats.plusFrame);
+  }, [linkedOkizemeEntry, stats.plusFrame]);
+
+  // isOkizemeFromLibraryがtrueかつライブラリ側のノードを選んでいる間、okizemeRatingは
+  // matchedFrameRatingのratingへ常に追従する（片方向の同期。overallRatingの自動計算と違い
+  // 手動上書きは許さない）。何も選んでいない間は、直前まで手入力していた評価をそのまま残す
+  // （2026-10-09ユーザー指定：チェックを入れた瞬間に評価が消えるのは避けたい）
+  useEffect(() => {
+    if (readOnly) return;
+    if (!stats.isOkizemeFromLibrary) return;
+    if (!stats.linkedOkizemeNodeRef) return;
+    const nextRating = matchedFrameRating?.rating ?? null;
+    if (stats.okizemeRating === nextRating) return;
+    update({ okizemeRating: nextRating });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readOnly, stats.isOkizemeFromLibrary, stats.linkedOkizemeNodeRef, matchedFrameRating, stats.okizemeRating]);
+
   // 総合評価は、他の6項目（ダメージ/Dゲージ/SAゲージ/運び/起き攻め内容/難易度）からの
   // 加重平均（src/utils/overallRating.ts）に、isOverallRatingAutoSynced（既定true）が
   // trueの間、常に追従させる（damage等の4欄と同じ考え方。2026-10-02ユーザー要望：
@@ -302,12 +359,12 @@ export function BranchStatsEditor({
       stats.dGaugeRating,
       stats.saGaugeRating,
       stats.carryRating,
-      stats.okizemeRating,
       stats.difficultyRating,
     ].some((rating) => rating !== null);
   const showOverallRating = !hideEmptyFields || stats.overallRating !== null;
-  const showThrowRange = !hideEmptyFields || stats.isThrowRange;
-  const showOkizeme = !hideEmptyFields || stats.canOkizeme;
+  const showOkizemeRatingField =
+    okizemeRatingApplicable && (!hideEmptyFields || stats.okizemeRating !== null);
+  const showOkizemeUnavailable = !hideEmptyFields || stats.okizemeUnavailable;
   const showStartCondition =
     !hideEmptyFields ||
     stats.startHitCondition !== null ||
@@ -360,6 +417,36 @@ export function BranchStatsEditor({
         className={highlightDamageFormula ? 'tutorial-guide-pulse' : undefined}
         style={{ display: 'grid', gap: 10, borderRadius: 10 }}
       >
+        {/* SA3は体力25%以下だとCA（クリティカルアーツ）という強化版になるが、入力自体は
+            SA3と同じなので、木の中では別のノードとして置かず、SA3ノードの枝単位の状態
+            （どちらで終えたか）として切り替える（2026-10-16ユーザー指摘：「SA3は最後に
+            選択するものであり、ノードとしてCAを追加するものではない」）。ダメージ等の
+            自動計算もこのフラグを見てCAの技データを参照する（comboGaugeCalc.tsの
+            applyCriticalArtLookup参照） */}
+        {ownMoveName === 'SA3' && (
+          <div style={{ display: 'grid', gap: 4, fontSize: 11, fontWeight: 800, color: 'var(--text-secondary)' }}>
+            SA3の性能
+            <div style={{ display: 'flex', gap: 4 }}>
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => update({ usesCA: false })}
+                style={caToggleButtonStyle(!stats.usesCA, readOnly)}
+              >
+                通常
+              </button>
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => update({ usesCA: true })}
+                style={caToggleButtonStyle(stats.usesCA, readOnly)}
+              >
+                CA（体力25%以下）
+              </button>
+            </div>
+          </div>
+        )}
+
         <NumberField
           // コンボ終了で区切られた区間がある時だけ「コンボ2（現在）」のように何本目かを
           // 添える。区間が無い（従来通りの1本のコンボ）時は今まで通り「ダメージ」のまま
@@ -561,7 +648,35 @@ export function BranchStatsEditor({
         onResetToAuto={() => update({ isSaGaugeGainAutoSynced: true })}
       />
 
-      {showRatingGrid && (
+      {/* 総合評価だけは他の評価より目立たせたいため、ボタンサイズを縮めず単独で1行に配置する
+          （ユーザー指定：「総合評価のサイズは変えずに他の評価の数字を小さくしていく」方針）。
+          内訳（ダメージ/Dゲージ/SAゲージ/運び/難易度の5項目）は、Dゲージ・SAゲージ欄の
+          「合計⇄内訳」と同じ考え方でデフォルト非表示にし、総合評価だけを常時見せる
+          （2026-10-16ユーザー要望：一度に見せる項目を増やしすぎない） */}
+      {showOverallRating && (
+        <RatingField
+          label="総合評価"
+          value={stats.overallRating}
+          onChange={(next) => update({ overallRating: next, isOverallRatingAutoSynced: false })}
+          disabled={readOnly}
+          isAutoSynced={stats.isOverallRatingAutoSynced}
+          onResetToAuto={() => update({ isOverallRatingAutoSynced: true })}
+          headerExtra={
+            showRatingGrid && (
+              <button
+                type="button"
+                className="btn-ghost"
+                style={styles.autoCalcButton}
+                onClick={() => setIsRatingBreakdownMode((open) => !open)}
+              >
+                {isRatingBreakdownMode ? '閉じる' : '内訳を見る'}
+              </button>
+            )
+          }
+        />
+      )}
+
+      {showRatingGrid && isRatingBreakdownMode && (
         <div style={styles.ratingGrid}>
           <RatingField
             label="ダメージ評価"
@@ -592,13 +707,6 @@ export function BranchStatsEditor({
             compact
           />
           <RatingField
-            label="起き攻め内容"
-            value={stats.okizemeRating}
-            onChange={(next) => update({ okizemeRating: next })}
-            disabled={readOnly}
-            compact
-          />
-          <RatingField
             label="難易度"
             value={stats.difficultyRating}
             onChange={(next) => update({ difficultyRating: next })}
@@ -608,40 +716,81 @@ export function BranchStatsEditor({
         </div>
       )}
 
-      {/* 総合評価だけは他の評価より目立たせたいため、ボタンサイズを縮めず単独で1行に配置する
-          （ユーザー指定：「総合評価のサイズは変えずに他の評価の数字を小さくしていく」方針） */}
-      {showOverallRating && (
-        <RatingField
-          label="総合評価"
-          value={stats.overallRating}
-          onChange={(next) => update({ overallRating: next, isOverallRatingAutoSynced: false })}
-          disabled={readOnly}
-          isAutoSynced={stats.isOverallRatingAutoSynced}
-          onResetToAuto={() => update({ isOverallRatingAutoSynced: true })}
-        />
+      {/* 起き攻めを挟んで2本目のコンボへ繋がる場面（コンボ終了属性＋この後にもノードが続く）
+          でのみ表示する（2026-10-09ユーザー要望）。「普通」＝置き攻めライブラリから選ぶ
+          （上のプラスフレームに対応する帯のratingへ自動追従）、「特別」＝このコンボ木自身の
+          続きノードが起き攻めそのもので、従来通り手入力する */}
+      {showOkizemeRatingField && (
+        <div style={{ display: 'grid', gap: 8 }}>
+          <label style={styles.checkboxRow}>
+            <input
+              type="checkbox"
+              checked={stats.isOkizemeFromLibrary}
+              disabled={readOnly}
+              onChange={(event) => update({ isOkizemeFromLibrary: event.target.checked })}
+            />
+            普通の置き攻め（置き攻めライブラリから選ぶ）
+          </label>
+
+          {stats.isOkizemeFromLibrary ? (
+            <>
+              <span style={styles.requiredHint}>
+                有利フレームは上の「プラスフレーム」欄をそのまま使います。下から対応する起き攻めを選んでください
+              </span>
+              <OkizemeLibraryPicker
+                okizemeTrees={okizemeTrees}
+                value={stats.linkedOkizemeNodeRef}
+                onChange={(next) => update({ linkedOkizemeNodeRef: next })}
+                readOnly={readOnly}
+              />
+              {stats.linkedOkizemeNodeRef && !linkedOkizemeEntry && (
+                <span style={styles.requiredHint}>
+                  選択していた起き攻めがライブラリから削除されています。選び直してください
+                </span>
+              )}
+              {stats.linkedOkizemeNodeRef && linkedOkizemeEntry && stats.plusFrame === null && (
+                <span style={styles.requiredHint}>
+                  有利フレーム（上の「プラスフレーム」欄）が未入力のため、起き攻め内容が連動できません
+                </span>
+              )}
+              {stats.linkedOkizemeNodeRef && linkedOkizemeEntry && stats.plusFrame !== null && !matchedFrameRating && (
+                <span style={styles.requiredHint}>
+                  この有利フレーム（+{stats.plusFrame}F）に対応する評価がこの置き攻めに登録されていません（空振りする可能性があります）
+                </span>
+              )}
+              <div style={styles.ratingGrid}>
+                <RatingField
+                  label="起き攻め内容（ライブラリと連動中）"
+                  value={stats.okizemeRating}
+                  onChange={() => {}}
+                  disabled
+                  compact
+                />
+              </div>
+            </>
+          ) : (
+            <div style={styles.ratingGrid}>
+              <RatingField
+                label="起き攻め内容"
+                value={stats.okizemeRating}
+                onChange={(next) => update({ okizemeRating: next })}
+                disabled={readOnly}
+                compact
+              />
+            </div>
+          )}
+        </div>
       )}
 
-      {showThrowRange && (
+      {showOkizemeUnavailable && (
         <label style={styles.checkboxRow}>
           <input
             type="checkbox"
-            checked={stats.isThrowRange}
+            checked={stats.okizemeUnavailable}
             disabled={readOnly}
-            onChange={(event) => update({ isThrowRange: event.target.checked })}
+            onChange={(event) => update({ okizemeUnavailable: event.target.checked })}
           />
-          投げ間合い
-        </label>
-      )}
-
-      {showOkizeme && (
-        <label style={styles.checkboxRow}>
-          <input
-            type="checkbox"
-            checked={stats.canOkizeme}
-            disabled={readOnly}
-            onChange={(event) => update({ canOkizeme: event.target.checked })}
-          />
-          起き攻め可能
+          置き攻め不可
         </label>
       )}
 
@@ -925,9 +1074,10 @@ function DamageFormulaBreakdown({
 }
 
 // 「コンボ終了」で区切られた、末端ノードより前の1区間ぶんの読み取り専用ブロック
-// （ラベル＋合計ダメージ＋開閉式の「計算式」。中身はDamageFormulaBreakdownを再利用）。
-// 現在の区間のダメージ欄（NumberField）と違い編集はできない
-// （その区間自身のノードを選べば、そちらの「コンボの情報」欄から編集できるため）
+// （ダメージ欄＋開閉式の「計算式」。中身はDamageFormulaBreakdownを再利用）。
+// 現在の区間のダメージ欄と見た目を揃えるため同じNumberFieldを使うが、readOnlyにして
+// 編集はできないようにする（その区間自身のノードを選べば、そちらの「コンボの情報」欄から
+// 編集できるため。2026-10-09ユーザー指摘：現在の区間と見た目の統一感が無かった不具合を修正）
 function PriorComboSegmentBlock({
   label,
   breakdown,
@@ -941,10 +1091,7 @@ function PriorComboSegmentBlock({
 
   return (
     <div style={{ display: 'grid', gap: 6 }}>
-      <div style={styles.priorComboHeader}>
-        <span>{label}</span>
-        <span style={styles.priorComboDamage}>{breakdown.total}</span>
-      </div>
+      <NumberField label={label} value={breakdown.total} onChange={() => {}} readOnly />
       <button type="button" className="btn-ghost" style={styles.formulaToggle} onClick={() => setIsOpen((open) => !open)}>
         <span>計算式</span>
         <span style={{ ...styles.formulaToggleChevron, transform: isOpen ? 'rotate(180deg)' : 'none' }}>⌄</span>
@@ -1099,6 +1246,9 @@ function RatingField({
   // 他の6項目はそもそも自動計算を持たないため常にundefinedのまま渡される）
   isAutoSynced,
   onResetToAuto,
+  // ラベル行の右端に任意の要素を追加する（総合評価の「内訳を見る」トグルなど、
+  // この技だけに必要な専用ボタン用。他の評価では未指定でよい）
+  headerExtra,
 }: {
   label: string;
   value: Rating5 | null;
@@ -1107,6 +1257,7 @@ function RatingField({
   compact?: boolean;
   isAutoSynced?: boolean;
   onResetToAuto?: () => void;
+  headerExtra?: ReactNode;
 }) {
   return (
     <label style={styles.fieldLabel}>
@@ -1117,6 +1268,7 @@ function RatingField({
             自動計算に戻す
           </button>
         )}
+        {headerExtra}
       </div>
       <div style={{ display: 'flex', gap: 4 }}>
         {([1, 2, 3, 4, 5] as Rating5[]).map((n) => (
@@ -1143,7 +1295,7 @@ function RatingField({
 
 /**
  * 「この後に繋ぐこともある技」1件ぶんの編集UI。技のように開閉できるアコーディオンにし、
- * 開くとこの技で締めた場合専用の評価・プラスフレーム・投げ間合い・起き攻め可能を編集できる
+ * 開くとこの技で締めた場合専用の評価・プラスフレーム・置き攻め不可を編集できる
  * （2026-10-03ユーザー要望：締め技によって評価や終わり際の状況が変わるため、ノード自身の
  * 評価とは独立に持たせたい。それまでは技を複数登録しても評価は1つしか持てず、どの技で
  * 締めたかで評価を切り替えられなかった）。総合評価は、ノード本体と同じく他の6項目からの
@@ -1163,6 +1315,7 @@ function FinishingMoveOptionAccordion({
   onRemove: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [isRatingBreakdownMode, setIsRatingBreakdownMode] = useState(false);
 
   const autoOverallRating = calculateWeightedOverallRating(option);
   useEffect(() => {
@@ -1185,7 +1338,7 @@ function FinishingMoveOptionAccordion({
       option.overallRating,
       option.plusFrame,
     ].filter((value) => value !== null && value !== undefined).length +
-    [option.isThrowRange, option.canOkizeme].filter(Boolean).length;
+    [option.okizemeUnavailable].filter(Boolean).length;
 
   return (
     <AccordionSection
@@ -1214,67 +1367,12 @@ function FinishingMoveOptionAccordion({
         <label style={styles.checkboxRow}>
           <input
             type="checkbox"
-            checked={option.isThrowRange ?? false}
+            checked={option.okizemeUnavailable ?? false}
             disabled={readOnly}
-            onChange={(event) => onChange({ isThrowRange: event.target.checked })}
+            onChange={(event) => onChange({ okizemeUnavailable: event.target.checked })}
           />
-          投げ間合い
+          置き攻め不可
         </label>
-
-        <label style={styles.checkboxRow}>
-          <input
-            type="checkbox"
-            checked={option.canOkizeme ?? false}
-            disabled={readOnly}
-            onChange={(event) => onChange({ canOkizeme: event.target.checked })}
-          />
-          起き攻め可能
-        </label>
-
-        <div style={styles.ratingGrid}>
-          <RatingField
-            label="ダメージ評価"
-            value={option.damageRating ?? null}
-            onChange={(next) => onChange({ damageRating: next })}
-            disabled={readOnly}
-            compact
-          />
-          <RatingField
-            label="Dゲージ評価"
-            value={option.dGaugeRating ?? null}
-            onChange={(next) => onChange({ dGaugeRating: next })}
-            disabled={readOnly}
-            compact
-          />
-          <RatingField
-            label="SAゲージ評価"
-            value={option.saGaugeRating ?? null}
-            onChange={(next) => onChange({ saGaugeRating: next })}
-            disabled={readOnly}
-            compact
-          />
-          <RatingField
-            label="運び評価"
-            value={option.carryRating ?? null}
-            onChange={(next) => onChange({ carryRating: next })}
-            disabled={readOnly}
-            compact
-          />
-          <RatingField
-            label="起き攻め内容"
-            value={option.okizemeRating ?? null}
-            onChange={(next) => onChange({ okizemeRating: next })}
-            disabled={readOnly}
-            compact
-          />
-          <RatingField
-            label="難易度"
-            value={option.difficultyRating ?? null}
-            onChange={(next) => onChange({ difficultyRating: next })}
-            disabled={readOnly}
-            compact
-          />
-        </div>
 
         <RatingField
           label="総合評価"
@@ -1283,7 +1381,64 @@ function FinishingMoveOptionAccordion({
           disabled={readOnly}
           isAutoSynced={option.isOverallRatingAutoSynced ?? true}
           onResetToAuto={() => onChange({ isOverallRatingAutoSynced: true })}
+          headerExtra={
+            <button
+              type="button"
+              className="btn-ghost"
+              style={styles.autoCalcButton}
+              onClick={() => setIsRatingBreakdownMode((open) => !open)}
+            >
+              {isRatingBreakdownMode ? '閉じる' : '内訳を見る'}
+            </button>
+          }
         />
+
+        {isRatingBreakdownMode && (
+          <div style={styles.ratingGrid}>
+            <RatingField
+              label="ダメージ評価"
+              value={option.damageRating ?? null}
+              onChange={(next) => onChange({ damageRating: next })}
+              disabled={readOnly}
+              compact
+            />
+            <RatingField
+              label="Dゲージ評価"
+              value={option.dGaugeRating ?? null}
+              onChange={(next) => onChange({ dGaugeRating: next })}
+              disabled={readOnly}
+              compact
+            />
+            <RatingField
+              label="SAゲージ評価"
+              value={option.saGaugeRating ?? null}
+              onChange={(next) => onChange({ saGaugeRating: next })}
+              disabled={readOnly}
+              compact
+            />
+            <RatingField
+              label="運び評価"
+              value={option.carryRating ?? null}
+              onChange={(next) => onChange({ carryRating: next })}
+              disabled={readOnly}
+              compact
+            />
+            <RatingField
+              label="起き攻め内容"
+              value={option.okizemeRating ?? null}
+              onChange={(next) => onChange({ okizemeRating: next })}
+              disabled={readOnly}
+              compact
+            />
+            <RatingField
+              label="難易度"
+              value={option.difficultyRating ?? null}
+              onChange={(next) => onChange({ difficultyRating: next })}
+              disabled={readOnly}
+              compact
+            />
+          </div>
+        )}
 
         {!readOnly && (
           <button type="button" className="btn-ghost" style={styles.autoCalcButton} onClick={onRemove}>
@@ -1293,6 +1448,21 @@ function FinishingMoveOptionAccordion({
       </div>
     </AccordionSection>
   );
+}
+
+// OdLevelToggle.tsxのbuttonStyleと同じ見た目（通常/OD切り替えと同じ視覚言語に揃える）
+function caToggleButtonStyle(active: boolean, disabled: boolean): CSSProperties {
+  return {
+    padding: '4px 10px',
+    borderRadius: 8,
+    border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
+    background: active ? 'var(--accent)' : 'var(--bg-elevated)',
+    color: active ? '#fff' : 'var(--text-secondary)',
+    fontSize: 11,
+    fontWeight: 800,
+    cursor: disabled ? 'default' : 'pointer',
+    opacity: disabled && !active ? 0.4 : 1,
+  };
 }
 
 const styles: Record<string, CSSProperties> = {
@@ -1389,20 +1559,6 @@ const styles: Record<string, CSSProperties> = {
     margin: '2px 0',
     // 通常のvar(--border)よりも一段明るい区切り線用の色（見出し無しでも区切りが目立つように）
     background: 'var(--border-hover)',
-  },
-  // コンボ終了で区切られた、末端ノードより前の区間（PriorComboSegmentBlock）のラベル行
-  priorComboHeader: {
-    display: 'flex',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    fontSize: 11,
-    fontWeight: 800,
-    color: 'var(--text-secondary)',
-  },
-  priorComboDamage: {
-    fontSize: 15,
-    fontWeight: 800,
-    color: 'var(--text-primary)',
   },
   // 計算式の内訳表示（元は調査用のデバッグ表示だったが、計算根拠を見せる機能として
   // 「計算式」ボタンの開閉式に変更した。2026-08-26ユーザー指定）。当初の赤枠・赤文字は

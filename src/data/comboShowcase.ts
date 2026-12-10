@@ -10,6 +10,7 @@
 // 自動的に採用するので、手動でマージする必要はない。
 
 import { createInitialCharacterRoster } from './characterRoster';
+import { mergeMoveListWithSeed } from '../utils/moveListMerge';
 import type { Character } from '../types';
 
 type BackupPayload = { characters?: Character[] } | Character[] | Character;
@@ -45,6 +46,14 @@ for (const mod of Object.values(sourceModules)) {
   }
 }
 
-export const SHOWCASE_CHARACTERS: Character[] = createInitialCharacterRoster().map(
-  (base) => latestById.get(base.id) ?? base,
-);
+export const SHOWCASE_CHARACTERS: Character[] = createInitialCharacterRoster().map((base) => {
+  const loaded = latestById.get(base.id);
+  if (!loaded) return { ...base, moveList: mergeMoveListWithSeed(base.moveList, base.id) };
+  // この機能の実装前にエクスポートされたショーケースJSONにはokizemeTreesが無いため、
+  // migrateLegacyCharacterを通さないこの読み込み経路でも落ちないよう補う
+  return {
+    ...loaded,
+    moveList: mergeMoveListWithSeed(loaded.moveList, loaded.id),
+    okizemeTrees: Array.isArray(loaded.okizemeTrees) ? loaded.okizemeTrees : [],
+  };
+});

@@ -86,8 +86,7 @@ function finishingMoveOptionOverrides(option: FinishingMoveOption) {
     difficultyRating: option.difficultyRating ?? null,
     overallRating: option.overallRating ?? null,
     plusFrame: option.plusFrame ?? null,
-    isThrowRange: option.isThrowRange ?? false,
-    canOkizeme: option.canOkizeme ?? false,
+    okizemeUnavailable: option.okizemeUnavailable ?? false,
   };
 }
 
@@ -163,6 +162,7 @@ export function collectComboEndingSummaries(
             const saGaugeGain = calculateBranchSaGaugeChange(
               characterId,
               moveStatsDatabase,
+              moveList,
               tree.root,
               node.id,
               option,
@@ -215,7 +215,13 @@ export function collectComboEndingSummaries(
               whatIfRoot,
               node.id,
             );
-            const saGaugeGain = calculateBranchSaGaugeChange(characterId, moveStatsDatabase, whatIfRoot, node.id);
+            const saGaugeGain = calculateBranchSaGaugeChange(
+              characterId,
+              moveStatsDatabase,
+              moveList,
+              whatIfRoot,
+              node.id,
+            );
 
             summaries.push({
               key: `${node.id}::${index}`,
@@ -265,6 +271,7 @@ export function collectComboEndingSummaries(
               const optionSaGaugeGain = calculateBranchSaGaugeChange(
                 characterId,
                 moveStatsDatabase,
+                moveList,
                 whatIfRoot,
                 node.id,
                 option,

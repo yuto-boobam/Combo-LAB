@@ -13,20 +13,17 @@ function nextSeedId(prefix: string): string {
   return `${prefix}-${seedIdCounter}`;
 }
 
-/** CA（クリティカルアーツ）の初期枠（名前はキャラごとに後から編集する）。
- * SA1〜3とは別に、既存キャラでCA枠だけが欠けている場合の補完にも単独で使う */
-export function createDefaultCriticalArtMove(): MoveDefinition {
-  return { id: nextSeedId('sa'), name: 'CA', category: 'superArt' };
-}
-
-/** SA1〜SA3+CAの初期枠（名前はキャラごとに後から編集する）。
- * 新規キャラの初期化と、既存キャラでSA枠が欠けている場合の補完の両方で使う */
+/**
+ * SA1〜SA3の初期枠（名前はキャラごとに後から編集する）。新規キャラの初期化と、既存キャラで
+ * SA枠が欠けている場合の補完の両方で使う。CAはSA3を最後に選ぶ時の性能違いとして
+ * branchStats.usesCAで表す方針のため、技を選ぶ一覧には含めない
+ * （2026-10-16ユーザー指摘：コンボ木にCAを独立したノードとして置くべきではない）
+ */
 export function createDefaultSuperArtMoves(): MoveDefinition[] {
   return [
     { id: nextSeedId('sa'), name: 'SA1', category: 'superArt' },
     { id: nextSeedId('sa'), name: 'SA2', category: 'superArt' },
     { id: nextSeedId('sa'), name: 'SA3', category: 'superArt' },
-    createDefaultCriticalArtMove(),
   ];
 }
 
@@ -66,6 +63,7 @@ const ROSTER_NAMES: { id: string; name: string }[] = [
   { id: 'alex', name: 'アレックス' },
   { id: 'ingrid', name: 'イングリッド' },
   { id: 'yasmin', name: 'ヤスミン' },
+  { id: 'arjun', name: 'アルジュン' },
 ];
 
 export function createInitialCharacterRoster(): Character[] {
@@ -78,6 +76,8 @@ export function createInitialCharacterRoster(): Character[] {
     moveList: createDefaultMoveList(),
     comboTrees: [],
     namedComboGroups: [],
+    okizemeTrees: [],
+    namedOkizemeGroups: [],
     createdBy: '',
     createdAt: now,
     updatedAt: now,

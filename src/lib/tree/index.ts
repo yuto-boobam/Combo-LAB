@@ -20,3 +20,5 @@ export { buildGroupView, collectGroupChain } from './groupView';
 export type { GroupPillMeta, GroupView } from './groupView';
 export { findGroupOccurrences } from './groupOccurrences';
 export type { GroupOccurrence } from './groupOccurrences';
+export { buildOkizemeGroupView, collectOkizemeGroupChain } from './okizemeGroupView';
+export type { OkizemeGroupPillMeta, OkizemeGroupView } from './okizemeGroupView';

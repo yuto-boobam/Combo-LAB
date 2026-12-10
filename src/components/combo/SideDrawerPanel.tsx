@@ -612,8 +612,7 @@ function countFilledBranchStats(stats: ComboBranchStats | null): number {
     stats.difficultyRating !== null,
     stats.overallRating !== null,
     stats.plusFrame !== null,
-    stats.isThrowRange,
-    stats.canOkizeme,
+    stats.okizemeUnavailable,
     stats.isFavorite,
     stats.startHitCondition !== null,
     stats.isJustParryStart,
@@ -658,11 +657,20 @@ const SPECIAL_MOVE_STRENGTH_PREFIXES: (MoveStrength | '')[] = ['弱', '中', '�
 // にもかからず自然に対象外になる）。マネージュ・ドレのメダルLvのように、必殺技側でも
 // 同じ仕組みを使えるようにする（2026-09-30ユーザー要望：この選択UIがSAにしか出ていなかった
 // 不具合の修正）。必殺技は強度ごとに選択肢（specialVariantsByStrength）が異なりうるため、
-// SAのフラットなspecialVariantOptionsとは別に、一致した強度の選択肢を引く
+// SAのフラットなspecialVariantOptionsとは別に、一致した強度の選択肢を引く。
+// 「SA1/SA2/SA3」のように「/」区切りで複数のSAを束ねたノードでは、束ねた文字列ではなく
+// node.resolvedBundledMoveName（実際に選んだ1つ）を基準に判定する。選ぶ前は
+// 対象のSAがまだ定まらないためnull（2026-10-16ユーザー指摘：束ねたノードで特殊性能Lv.を
+// 選べないとCA同様のバグになる）
 function findFinishingSuperArtMove(
   moveList: MoveDefinition[],
-  moveName: string,
+  node: Pick<MoveNode, 'moveName' | 'resolvedBundledMoveName'>,
 ): { name: string; specialVariantOptions: string[] } | null {
+  const moveName = node.moveName.includes('/')
+    ? (node.resolvedBundledMoveName ?? null)
+    : node.moveName;
+  if (moveName === null) return null;
+
   for (const move of moveList) {
     if (!move.hasSpecialVariant) continue;
 
@@ -704,7 +712,9 @@ function resolveStarterMoveCancelInfo(
   if (!stats?.isMultiHit || stats.hits.length <= 1) return null;
 
   const cancelableHitIndices = stats.hits
-    .map((hit, index) => (hit.cancelType && hit.cancelType !== '不可' ? index + 1 : null))
+    .map((hit, index) =>
+      (hit.cancelType && hit.cancelType !== '不可') || hit.cancelableSuperArts.length > 0 ? index + 1 : null,
+    )
     .filter((value): value is number => value !== null);
 
   return cancelableHitIndices.length > 0 ? { cancelableHitIndices } : null;
@@ -725,6 +735,9 @@ function ReadOnlyNodeView({
   const moveList = useAppStore(
     (state) => state.characters.find((item) => item.id === characterId)?.moveList ?? [],
   );
+  const okizemeTrees = useAppStore(
+    (state) => state.characters.find((item) => item.id === characterId)?.okizemeTrees ?? [],
+  );
 
   if (!selectedNode) {
     return (
@@ -744,13 +757,19 @@ function ReadOnlyNodeView({
   const requiredStartHitCondition = root
     ? calculateRequiredStartHitCondition(root, selectedNode.id)
     : null;
-  const priorComboSegments =
+  const comboDamageSegments =
     root && showStats
       ? (calculateAllComboDamageSegments(characterId, moveStatsDatabase, moveList, root, selectedNode.id) ?? [])
-          .slice(0, -1)
-          .filter((segment): segment is DamageBreakdown => segment !== null)
       : [];
-  const finishingSuperArtMove = findFinishingSuperArtMove(moveList, selectedNode.moveName);
+  const priorComboSegments = comboDamageSegments
+    .slice(0, -1)
+    .filter((segment): segment is DamageBreakdown => segment !== null);
+  // 「起き攻め内容」評価は、起き攻めを挟んで2本目（以降）のコンボへ繋がる場面（経路上に
+  // コンボ終了で区切られた前の区間がある場合）でのみ意味を持つ（2026-10-09ユーザー要望）。
+  // comboEndノード自身ではなく、そこから後に続くノード側（区間が2つ以上に分かれた側）で
+  // 表示する（2026-10-09ユーザー指摘：comboEndノード自身を選んだ時には出ない不具合を修正）
+  const okizemeRatingApplicable = comboDamageSegments.length > 1;
+  const finishingSuperArtMove = findFinishingSuperArtMove(moveList, selectedNode);
   const finishingMoveOptionPreviews =
     root && showStats
       ? buildFinishingMoveOptionPreviews(
@@ -791,6 +810,8 @@ function ReadOnlyNodeView({
             priorComboSegments={priorComboSegments}
             finishingSuperArtMove={finishingSuperArtMove}
             finishingMoveOptionPreviews={finishingMoveOptionPreviews}
+            okizemeRatingApplicable={okizemeRatingApplicable}
+            okizemeTrees={okizemeTrees}
             odUsagesOnPath={odNodesOnPath.map(({ node, constraint }) => ({
               nodeId: node.id,
               label: node.displayName ?? node.moveName,
@@ -1000,12 +1021,17 @@ function NodeEditor({
   const setNodeAttributes = useAppStore((state) => state.setNodeAttributes);
   const setNodeBranchStats = useAppStore((state) => state.setNodeBranchStats);
   const setNodeUsesOD = useAppStore((state) => state.setNodeUsesOD);
+  const setNodeResolvedBundledMoveName = useAppStore((state) => state.setNodeResolvedBundledMoveName);
+  const setNodeBundleNote = useAppStore((state) => state.setNodeBundleNote);
   const setNodeHitIndices = useAppStore((state) => state.setNodeHitIndices);
   const moveNode = useAppStore((state) => state.moveNode);
   const setNodeRecordsBranchStats = useAppStore((state) => state.setNodeRecordsBranchStats);
   const moveStatsDatabase = useAppStore((state) => state.moveStatsDatabase);
   const moveList = useAppStore(
     (state) => state.characters.find((item) => item.id === characterId)?.moveList ?? [],
+  );
+  const okizemeTrees = useAppStore(
+    (state) => state.characters.find((item) => item.id === characterId)?.okizemeTrees ?? [],
   );
   const startCopyMode = useAppStore((state) => state.startCopyMode);
   const startGroupMode = useAppStore((state) => state.startGroupMode);
@@ -1063,6 +1089,7 @@ function NodeEditor({
   const autoSaGaugeChange = calculateBranchSaGaugeChange(
     characterId,
     moveStatsDatabase,
+    moveList,
     root,
     selectedNode.id,
   );
@@ -1070,6 +1097,7 @@ function NodeEditor({
   const saGaugeBreakdown = calculateBranchSaGaugeBreakdown(
     characterId,
     moveStatsDatabase,
+    moveList,
     root,
     selectedNode.id,
   );
@@ -1122,13 +1150,18 @@ function NodeEditor({
   // 「コンボ終了」で区切られた、このノードより前の区間（1本目・2本目…のコンボ）の
   // ダメージ内訳。最後の区間（=damageBreakdown・autoDamageが表す「現在のコンボ」）は
   // 含めない（BranchStatsEditor側で二重表示にならないよう除く）
-  const priorComboSegments = (
-    calculateAllComboDamageSegments(characterId, moveStatsDatabase, moveList, root, selectedNode.id) ?? []
-  )
+  const comboDamageSegments =
+    calculateAllComboDamageSegments(characterId, moveStatsDatabase, moveList, root, selectedNode.id) ?? [];
+  const priorComboSegments = comboDamageSegments
     .slice(0, -1)
     .filter((segment): segment is DamageBreakdown => segment !== null);
+  // 「起き攻め内容」評価は、起き攻めを挟んで2本目（以降）のコンボへ繋がる場面（経路上に
+  // コンボ終了で区切られた前の区間がある場合）でのみ意味を持つ（2026-10-09ユーザー要望）。
+  // comboEndノード自身ではなく、そこから後に続くノード側（区間が2つ以上に分かれた側）で
+  // 表示する（2026-10-09ユーザー指摘：comboEndノード自身を選んだ時には出ない不具合を修正）
+  const okizemeRatingApplicable = comboDamageSegments.length > 1;
   const requiredStartHitCondition = calculateRequiredStartHitCondition(root, selectedNode.id);
-  const finishingSuperArtMove = findFinishingSuperArtMove(moveList, selectedNode.moveName);
+  const finishingSuperArtMove = findFinishingSuperArtMove(moveList, selectedNode);
   const finishingMoveOptionPreviews = buildFinishingMoveOptionPreviews(
     characterId,
     moveStatsDatabase,
@@ -1283,6 +1316,8 @@ function NodeEditor({
             showFormulaExplanation={characterId === TUTORIAL_CHARACTER_ID}
             finishingSuperArtMove={finishingSuperArtMove}
             finishingMoveOptionPreviews={finishingMoveOptionPreviews}
+            okizemeRatingApplicable={okizemeRatingApplicable}
+            okizemeTrees={okizemeTrees}
             odUsagesOnPath={odNodesOnPath.map(({ node, constraint }) => ({
               nodeId: node.id,
               label: node.displayName ?? node.moveName,
@@ -1344,6 +1379,51 @@ function NodeEditor({
           >
             この技名に変更する
           </button>
+
+          {/* 「弱K/中K」のように「/」区切りで複数の行動を束ねたノード（MoveNamePicker.tsxの
+              「複数選択で束ねる」モード参照）では、分岐させるほどではなくても、ダメージ等の
+              自動計算のために実際に使った1つをここで選べるようにする。終端かどうかに関わらず
+              常にここに出す（以前は枝の終端限定だったが、途中のノードでも使いたいという
+              要望を受けて2026-11-05に変更。技名を選んだ直後、束ねて確定する前の
+              editedMoveNameではなく、既にノードへ確定済みのselectedNode.moveNameを見る） */}
+          {selectedNode.moveName.includes('/') && (
+            <div style={styles.fieldLabel}>
+              実際に使った行動
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                {selectedNode.moveName.split('/').map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() =>
+                      setNodeResolvedBundledMoveName(characterId, treeId, selectedNode.id, option)
+                    }
+                    style={bundledMoveToggleButtonStyle(selectedNode.resolvedBundledMoveName === option)}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 「性能が同じ場合のみ束ねるべき」という運用ルールには強制力が無いため、束ねた
+              本人が判断の根拠を書き残せるようにする。ノード全体のホバーでも見える
+              （MoveNodeCircle.tsx参照）（2026-11-05ユーザー要望） */}
+          {selectedNode.moveName.includes('/') && (
+            <label style={styles.fieldLabel}>
+              束ねた理由（任意）
+              <textarea
+                className="input-field"
+                style={{ resize: 'vertical', fontFamily: 'inherit' }}
+                rows={2}
+                placeholder="性能が同じ／どちらも置き攻め不可 など"
+                value={selectedNode.bundleNote ?? ''}
+                onChange={(event) =>
+                  setNodeBundleNote(characterId, treeId, selectedNode.id, event.target.value)
+                }
+              />
+            </label>
+          )}
 
           <div style={styles.sectionDivider} />
           <div style={styles.fieldLabel}>属性</div>
@@ -1539,6 +1619,20 @@ function NodeEditor({
       </AccordionSection>
     </>
   );
+}
+
+// 「実際に使った行動」のピル（BranchStatsEditor.tsxの旧caToggleButtonStyleと同じ見た目に揃える）
+function bundledMoveToggleButtonStyle(active: boolean): CSSProperties {
+  return {
+    padding: '4px 10px',
+    borderRadius: 8,
+    border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
+    background: active ? 'var(--accent)' : 'var(--bg-elevated)',
+    color: active ? '#fff' : 'var(--text-secondary)',
+    fontSize: 11,
+    fontWeight: 800,
+    cursor: 'pointer',
+  };
 }
 
 const styles: Record<string, CSSProperties> = {

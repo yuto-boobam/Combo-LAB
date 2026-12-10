@@ -23,7 +23,38 @@ export type MoveCategory = 'normal' | 'air' | 'unique' | 'special' | 'superArt' 
 export type MoveStrength = '弱' | '中' | '強' | 'OD';
 
 /** 必殺技の強度モード（MoveDefinition.strengthMode参照）。未設定なら弱/中/強/ODの4強度 */
-export type SpecialMoveStrengthMode = 'none' | 'normalOd' | 'level';
+export type SpecialMoveStrengthMode = 'none' | 'normalOd' | 'level' | 'fixed';
+
+/**
+ * 「コマンド表示」機能（専門用語なしで矢印＋ボタンでコンボを見せる、2026-10-23ユーザー要望）
+ * 用の方向。レバー入力の8方向をそのまま矢印で持つ（数字表記にはしない、という指定）
+ */
+export type CommandDirection = '↑' | '↗' | '→' | '↘' | '↓' | '↙' | '←' | '↖';
+export const COMMAND_DIRECTIONS: CommandDirection[] = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+
+/**
+ * コマンド表示用のボタン種別。色（弱=黄/中=緑/強=赤、ODは3色まとめて表示）は技の強度側
+ * （MoveStrength）から決まるため、MoveCommand自体はP/Kの形（アイコンの違い）だけを持つ
+ */
+export type CommandButton = 'P' | 'K';
+export const COMMAND_BUTTONS: CommandButton[] = ['P', 'K'];
+
+/**
+ * 必殺技1つぶんのコマンド（MoveDefinition.command参照）。未設定（undefined）＝まだ
+ * 登録していない、と区別するため、以下の2種類を明示的に持つ（2026-10-23ユーザー指摘）。
+ * - 'input': レバー入力＋ボタンで発動する技。directionsは0個でもよい（方向入力が無く
+ *   特定のボタンだけで発動する技もあるため。0個を「未登録」と区別するためkindで明示する）。
+ *   buttonStrengthは、技自体には強度の概念が無い（MoveDefinition.strengthModeが
+ *   'none'/'level'など）のに、実際のボタン入力は弱/中/強のどれか1つに固定されている技
+ *   （例: 技としては1種類しかないが、強Kでしか発動できない技）のアイコン色付けだけに使う
+ *   任意項目。技に強度のバリエーションがある技（通常の4強度等）は、行ごとの強度が
+ *   そのままアイコン色になるため使わない（2026-10-28ユーザー指摘）
+ * - 'automatic': 入力コマンドが無く、直前の技などから自動的に派生する技。コマンド表示では
+ *   「未登録で空欄」ではなく、派生があること自体が伝わる専用の見た目にする
+ */
+export type MoveCommand =
+  | { kind: 'input'; directions: CommandDirection[]; button: CommandButton; buttonStrength?: MoveStrength }
+  | { kind: 'automatic' };
 
 /** キャラごとの技候補（サイドドロワーの「技」選択欄に並ぶ）。unique/special/superArtのみで使用 */
 export type MoveDefinition = {
@@ -52,6 +83,17 @@ export type MoveDefinition = {
    */
   specialVariantsByStrength?: Partial<Record<MoveStrength, string[]>>;
   /**
+   * specialVariantsByStrengthの選択肢（例:「OD弾弱派生」）ごとに、コマンド表示の
+   * アイコン色を上書きする。主にOD技なのに選択肢ごとに実際のボタン強度が弱/中/強の
+   * どれか1つに決まっている場合に使う（例:「OD息吹の震撼」のうち「OD弾弱派生」は
+   * 実際には弱ボタン1つで出る）。指定があれば、その行のアイコンは強度に応じた単色
+   * アイコン1つで表示される。未指定の選択肢は従来通りOD強度のモノクロ2つ
+   * （任意のボタン2つ、の意）のまま。技を複数のMoveDefinitionに分けず、1つの技の
+   * ままでも正しい色のアイコンを出したい、という要望のための項目
+   * （2026-10-29ユーザー要望）
+   */
+  specialVariantButtonStrengths?: Partial<Record<string, MoveStrength>>;
+  /**
    * SA(superArt)・必殺技(special)を問わず、特殊性能ありの技でのみ使う。trueなら「特殊性能を
    * 選んでも技名は変えず、実際に使った特殊性能は末端ノードのbranchStats側で持つ」という
    * 前提とし、特殊性能を選んだ時にノード名へ焼き込まず（技名は素のまま、例:「SA1」
@@ -74,8 +116,17 @@ export type MoveDefinition = {
    *   確定する（例:「サンフレア(ビーム|Lv. 1)」。イングリッドのビーム系
    *   (チャージ→Lv.0〜3)のように、強度ボタンとLv.が実質無関係で「強度選択」という
    *   手順自体が不要な技向け。旧`hasFlatVariants: true`に相当）
+   * - 'fixed': 弱/中/強/ODのうち1つでしか出せない技（例: 強キックでしか出ない技）。
+   *   どの強度かはfixedStrengthで持つ。技名は`${fixedStrength}${技名}`のまま即確定する
+   *   （'none'と同様、存在しない強度を選択肢に出さないことで誤登録を防ぐ。
+   *   2026-10-28ユーザー要望）
    */
   strengthMode?: SpecialMoveStrengthMode;
+  /**
+   * strengthMode==='fixed'の技のみで使う。弱/中/強/ODのうち、その技が実際に出せる
+   * ただ1つの強度。技データ画面のコマンド表示（アイコンの色）にもそのまま使われる
+   */
+  fixedStrength?: MoveStrength;
   /**
    * 必殺技(special)のみで使う。「追加入力による追撃部分は別の技として扱われ、補正が
    * 別に乗る」ゲーム固有の仕様に対応するため、追撃部分は元の必殺技とは別のMoveDefinition
@@ -89,6 +140,33 @@ export type MoveDefinition = {
    * （2026-09-17ユーザー要望）
    */
   requiredPrecedingMoveName?: string;
+  /**
+   * requiredPrecedingMoveNameと併用。設定すると、直前の技の名前だけでなく強度
+   * （弱/中/強/OD）まで一致しないと選べなくなる（例:「OD息吹の震撼」はOD版の
+   * 「息吹の円筒」の直後にしか出せない、弱/中/強版の後では出せない、という制約）。
+   * 未設定＝従来通り強度は問わない（2026-10-29ユーザー要望）
+   */
+  requiredPrecedingMoveStrength?: MoveStrength;
+  /**
+   * requiredPrecedingMoveNameと併用。trueにすると、直前の技（制約で指定した技）は
+   * 実戦では別ヒットとして数えるべきでない「派生のためだけに経由する技」とみなし、
+   * コンボのダメージ・Dゲージ・SAゲージの自動計算から直前ノードぶんを自動的に除外する
+   * （マノンのメダル切り替えのように、直前の技自体は実際には当たっていない/経由用の技の
+   * 場合に使う。従来は直前ノードに「空振り」属性を手動で付ける必要があったが、
+   * 「どれが経由用か」は技の登録側で決まっているはずのため、手動の属性付与に頼らず
+   * 自動判定できるようにした。木の上で実際に親子関係になっている時点でrequiredPrecedingMoveName/
+   * Strengthの制約は満たされている前提のため、強度までは再検証しない）。
+   * 未設定＝従来通り直前ノードのダメージも通常通り加算する（2026-11-01ユーザー要望）
+   */
+  excludesPrecedingMoveFromDamage?: boolean;
+  /**
+   * 必殺技(special)のみで使う。「コマンド表示」機能（専門用語なしで矢印＋色付きボタンで
+   * コンボを見せる）用に、レバー入力の方向シーケンスとボタン種別（P/K、形で区別）を
+   * 登録する。強度（弱/中/強/OD）はここでは持たず、表示側で強度ごとに色を重ねる
+   * （弱中強の同じ技は、同じdirections/buttonのまま色だけ変わる）。未設定ならその技は
+   * コマンド表示に対応しない（従来通りの技名表示のまま。2026-10-23ユーザー要望）
+   */
+  command?: MoveCommand;
 };
 
 // ── ノードの属性 ──────────────────────────────────────────────────────────
@@ -97,9 +175,20 @@ export type NodeAttributeType =
   | 'hit'              // ヒット
   | 'guard'            // ガード
   | 'whiff'            // 空振り
-  | 'situational'      // 状況限（本体色グループのクイック切替用。キャラ限定/位置限定でも同じ本体色になる）
+  | 'situational'      // 状況限（本体色グループのクイック切替用。キャラ限定でも同じ本体色になる）
   | 'characterLimited' // キャラ限定
-  | 'positionLimited'  // 位置限定
+  // 画面端でないと繋がらないコンボ。位置限定の中でも圧倒的に登録数が多いため、2026-10-04の
+  // ユーザー指摘を受けて「状況限（situational）」の一要素から独立させた専用の属性にした。
+  // 本体色グループには含めず、ノード隅の専用バッジ（端限定＝「端」の文字）で示す
+  // （詳細はsrc/utils/nodeVisualStyle.ts参照）
+  | 'cornerLimited'    // 端限定
+  // 端限定以外の位置限定（例:「画面中央限定」）。cornerLimitedと区別できるよう、どんな位置かを
+  // NodeAttribute.noteに自由記述する。本体色グループには含めず、専用バッジ（「所」の文字）で示す
+  | 'positionLimited'  // 位置限定（端以外）
+  // このノードの技がヒットすると、攻撃側と防御側の画面上の位置が入れ替わる（端限定・位置限定と
+  // 同じく専用バッジで示す。本体色グループには含めない）。木のノード上は「替」の1文字で示す
+  // （2026-11-05ユーザー要望）
+  | 'positionSwap'     // 入れ替え
   | 'counter'          // カウンター(CH)
   | 'punishCounter'    // パニッシュカウンター(PC)
   | 'rush'             // ラッシュ
@@ -186,8 +275,11 @@ export type FinishingMoveOption = {
   overallRating?: Rating5 | null;
   isOverallRatingAutoSynced?: boolean;
   plusFrame?: number | null;
-  isThrowRange?: boolean;
-  canOkizeme?: boolean;
+  // 置き攻めライブラリ（Character.okizemeTrees）からの選択を不可にするか。同じ有利フレームでも
+  // 間合いが異なり一律には選べないため、自動選択ではなく手動の除外フラグとして持つ
+  // （2026-10-09ユーザー要望で「起き攻め可能」から反転・改名。選択UI自体はPhase 2で実装予定で、
+  // 現時点ではこのフラグは連動先が無い）
+  okizemeUnavailable?: boolean;
 };
 
 export type ComboBranchStats = {
@@ -224,8 +316,30 @@ export type ComboBranchStats = {
   saGaugeRating: Rating5 | null;
   /** 相手を画面端まで運べるか・運びやすさの評価（コーナーキャリー） */
   carryRating: Rating5 | null;
-  /** この枝(コンボ)の後に続く起き攻めの内容の評価（2026-08-30ユーザー要望で追加） */
+  /**
+   * この枝(コンボ)の後に続く起き攻めの内容の評価（2026-08-30ユーザー要望で追加）。
+   * 「コンボ終了」属性を持ち、かつこの後にもノードが続いている場合（起き攻めを挟んで
+   * 2本目のコンボへ繋がる場面）にのみ編集UIに表示する（2026-10-09ユーザー要望で条件を限定。
+   * それ以外の通常の締めでは、起き攻めの内容自体は置き攻めライブラリ側で管理する）
+   */
   okizemeRating: Rating5 | null;
+  /**
+   * okizemeRatingが何に由来するか。false（デフォルト）＝「特別」。このコンボ木自身の
+   * 続きノードが起き攻めそのものであり、okizemeRatingは引き続き手入力。
+   * true＝「普通」。置き攻めライブラリの特定ノード(linkedOkizemeNodeRef)を選び、
+   * okizemeRatingはそのノードのstats.frameRatingsのうち、このノード自身のplusFrame
+   * （有利フレーム）を含む帯のratingへ常に追従する（読み取り専用。手動上書きは許さない
+   * 片方向の同期）（2026-10-09ユーザー要望：Phase 2の一部。2026-10-13ユーザー要望で
+   * 単一evaluationRatingから帯ごとの評価へ変更）
+   */
+  isOkizemeFromLibrary: boolean;
+  /**
+   * isOkizemeFromLibraryがtrueの時だけ使う、置き攻めライブラリ側の参照先。
+   * 「有利フレーム」は新規フィールドを作らず、既存のComboBranchStats.plusFrame
+   * （このノード自身の「プラスフレーム」欄）をそのまま使う。参照先がライブラリから
+   * 削除された場合はfindNodeInOkizemeTreesがnullを返し、okizemeRatingはnullへ同期される
+   */
+  linkedOkizemeNodeRef: { treeId: string; nodeId: string } | null;
   /** この枝(コンボ)の難易度の評価（2026-08-30ユーザー要望で追加。5＝簡単、1＝難しい。
    * 他の評価項目と同じ「5が良い」向きで統一されているため、総合評価の加重平均に
    * そのまま（向きを反転せずに）含められる） */
@@ -244,8 +358,11 @@ export type ComboBranchStats = {
   // プリセットは持たずコンボの枝ごとに都度手入力する（2026-09-29ユーザー要望で
   // 技データ側のgroundPlusFrame/airPlusFrameおよびそれを参照する仕組みを廃止）
   plusFrame: number | null;
-  isThrowRange: boolean;
-  canOkizeme: boolean;
+  // 置き攻めライブラリ（Character.okizemeTrees）からの選択を不可にするか。同じ有利フレームでも
+  // 間合いが異なり一律には選べないため、自動選択ではなく手動の除外フラグとして持つ
+  // （2026-10-09ユーザー要望で「起き攻め可能」から反転・改名。選択UI自体はPhase 2で実装予定で、
+  // 現時点ではこのフラグは連動先が無い）
+  okizemeUnavailable: boolean;
 
   /**
    * この枝（コンボ、またはグループ化された連携の締め）をお気に入り登録したか。
@@ -384,26 +501,48 @@ export type MoveNode = {
    * 未設定・空配列なら従来通りrootを実技として扱う（後方互換）
    */
   startingMoveOptions?: string[][];
+
+  /**
+   * moveNameが「弱K/中K」のように「/」区切りで複数の行動を束ねたノード（わざわざ枝を
+   * 分岐させるほどではない、選択の猶予がある行動。MoveNamePicker.tsxの「複数選択で
+   * 束ねる」モード、SAの「SA1/SA2/SA3」束ね登録も同じ仕組み）で、実際に使った1つを
+   * 記録する。技データの参照キーはnode.moveNameではなくこの値を使う
+   * （comboGaugeCalc.tsのapplyBundledMoveLookup参照）。このノードが終端かどうかに
+   * 関わらずノード自身が持つ（以前はComboBranchStats.resolvedSuperArtNameとして
+   * 枝の終端限定で持っていたが、「分岐しない途中のノードでも束ねたい」という要望に
+   * 対応するためノード自身に移した。束ねていないノードや未選択の間はnull
+   * （2026-11-05ユーザー要望）
+   */
+  resolvedBundledMoveName?: string | null;
+
+  /**
+   * moveNameを「/」区切りで束ねた理由を自由記述で残すメモ（例:「性能は同じ」「どちらも
+   * 置き攻め不可」）。「性能が同じ場合のみ束ねるべき」という運用ルールには強制力が無いため、
+   * 束ねた本人が判断の根拠を書き残せるようにする。ノード全体のホバーと、サイドドロワーで
+   * このノードを選択中の時に閲覧できる（specialNoteとは別の独立した項目。束ねていない
+   * ノードでは意味を持たない）（2026-11-05ユーザー要望）
+   */
+  bundleNote?: string | null;
 };
 
 // ── 技ごとの基礎数値 ──────────────────────────────────────────────────────
 
 /**
- * 技（の1段）がどこまでキャンセルできるかの分類。MoveStatsPage.tsxで段ごとに
- * ボタンで選ぶ（2026-08-25ユーザー指定の6種）。
- * - 全般: 必殺技・ラッシュ・SAなど何でもキャンセルできる
- * - SAすべて: SAならどれでもキャンセルできる
- * - SA2以上: SA2・SA3（・CA）へキャンセルできる
- * - SA3のみ: SA3（・CA）へのみキャンセルできる
- * - 一部の必殺: 一部の必殺技へのみキャンセルできる（SAは不可）
+ * 技（の1段）が必殺技側へどこまでキャンセルできるかの分類（SA以外）。
+ * SAへのキャンセル可否は別枠のMoveHitStats.cancelableSuperArtsで個別に持つ
+ * （2026-10-20ユーザー指定で復活。下のcancelableSuperArts参照）。
+ * - 全般: 必殺技・ラッシュなど何でもキャンセルできる
+ * - 一部の必殺: 一部の必殺技へのみキャンセルできる
  * - 不可: キャンセルできない
  */
-export type CancelType = '全般' | 'SAすべて' | 'SA2以上' | 'SA3のみ' | '一部の必殺' | '不可';
+export type CancelType = '全般' | '一部の必殺' | '不可';
 
-export const CANCEL_TYPES: CancelType[] = ['全般', 'SAすべて', 'SA2以上', 'SA3のみ', '一部の必殺', '不可'];
+export const CANCEL_TYPES: CancelType[] = ['全般', '一部の必殺', '不可'];
 
-/** 1つでもこの段がこのキャンセル種類なら、技全体がSA3(・CA)へキャンセル可能とみなす */
-export const SA3_CANCELABLE_TYPES: CancelType[] = ['全般', 'SAすべて', 'SA2以上', 'SA3のみ'];
+/** SAのレベル。SA1/SA2/SA3はそのままそのキャラのSA技名（moveList）と一致する文字列 */
+export type SuperArtLevel = 'SA1' | 'SA2' | 'SA3';
+
+export const SUPER_ART_LEVELS: SuperArtLevel[] = ['SA1', 'SA2', 'SA3'];
 
 /** 技1ヒットぶんの基礎数値 */
 export type MoveHitStats = {
@@ -421,18 +560,20 @@ export type MoveHitStats = {
   dGaugeGainDuringRush: number | null;
 
   /**
-   * この段（複数ヒット技なら段ごと、単発技ならhits[0]）の時点でどんなキャンセルができるか。
-   * 2段技で両方の段からキャンセルできる、といったケースがあるため、hits配列の各段が
-   * 独立に持てるようにしている（MoveStatsPage.tsxで段ごとに編集する）。
-   * null = 未設定（不可と同じ扱い）。
-   *
-   * 「全般」「SAすべて」「SA2以上」「SA3のみ」のいずれかが選ばれている段が1つでもあれば、
-   * この技はSA3(・CA)へキャンセル可能とみなし、MoveStats.cancelableSuperArtNamesへ
-   * 自動的に反映する（末端ノードの「SAで締める」機能はSA3のみを対象とする運用のため、
-   * 個別にSA名を選ばせるUIは廃止し、この段階的なキャンセル種類から自動導出する。
-   * 2026-08-26ユーザー指定）
+   * この段（複数ヒット技なら段ごと、単発技ならhits[0]）の時点で必殺技側へどんな
+   * キャンセルができるか（SAを除く）。2段技で両方の段からキャンセルできる、といった
+   * ケースがあるため、hits配列の各段が独立に持てるようにしている
+   * （MoveStatsPage.tsxで段ごとに編集する）。null = 未設定（不可と同じ扱い）。
    */
   cancelType: CancelType | null;
+  /**
+   * この段からキャンセルできるSAのレベル一覧（例:["SA2","SA3"]）。段ごとにSA1/SA2/SA3を
+   * 個別にON/OFFできる（2026-10-20ユーザー指定）。SA3のみを対象に自動導出する運用を
+   * 一度廃止していたが、SA3以外で締めるコンボも多いことと、SAを複数同時選択して1ノードへ
+   * 束ねられるようになったことから、個別登録に戻した。MoveStats.cancelableSuperArtNamesは
+   * 全段のこの値の和集合として自動導出される（cancelType.ts参照）
+   */
+  cancelableSuperArts: SuperArtLevel[];
 };
 
 /**
@@ -487,6 +628,86 @@ export type ComboTree = {
 export type NamedComboGroup = {
   id: string;
   name: string;
+  /**
+   * 「特定状況限定」など、このグループの使い道を表す自由記述（未設定なら単独表示）。
+   * グループ表示モードで、同じpurpose文字列を持つグループ同士は縦に積まず1つの横並び
+   * ブロックにまとめて表示される。用途限定の小さなグループが増えるほど画面が縦に
+   * 肥大化する問題を解消するための分類軸（2026-10-14ユーザー要望）
+   */
+  purpose?: string;
+  /**
+   * 「複数のグループを統合する」機能（グループタブ）で、「今回限り」を選んで作った
+   * グループかどうか。trueの間は、折りたたみピル自体は通常のグループと同じように
+   * 表示されるが（木の中で名前を解決する必要があるため、カタログ登録自体は行う）、
+   * グループタブの一覧（グループ表示モード）には出てこない。「今後も使う」を選べば
+   * このフィールド自体を付けない（2026-11-05ユーザー要望）
+   */
+  isTemporary?: boolean;
+};
+
+// ── 置き攻め（起き攻め） ──────────────────────────────────────────────────
+
+/**
+ * 置き攻めが実行できる位置。自由記述ではなく4択に固定する
+ * （2026-10-09ユーザー指定：「どこでもできる」「端」「端以外」「キャラ限」のうちどれか）
+ */
+export type OkizemePosition = 'anywhere' | 'corner' | 'nonCorner' | 'characterSpecific';
+
+export const OKIZEME_POSITIONS: OkizemePosition[] = ['anywhere', 'corner', 'nonCorner', 'characterSpecific'];
+
+export const OKIZEME_POSITION_LABELS: Record<OkizemePosition, string> = {
+  anywhere: 'どこでもできる',
+  corner: '端',
+  nonCorner: '端以外',
+  characterSpecific: 'キャラ限',
+};
+
+export type OkizemeFrameRating = {
+  minFrame: number;
+  maxFrame: number; // minFrameと同値なら単一フレーム
+  rating: Rating5 | null;
+};
+
+export type OkizemeStats = {
+  position: OkizemePosition | null;
+  /**
+   * 技を実行する側の有利フレームの範囲を、複数の帯（それぞれ独立した評価つき）で登録する。
+   * 1つの技が「有利フレームのある範囲内なら繋がり、範囲内でも結果の質が変わる」ケース
+   * （例: 持続6Fの技が入力側+7~+12Fの幅で繋がり、+12Fに近いほど質が良い）に対応するため、
+   * 単一のrequiredPlusFrame/evaluationRatingペアを廃止し配列化した（2026-10-13ユーザー要望）。
+   * 並び順は保存時の入力順をそのまま保持する（表示時はsortFrameRatingsForDisplayで
+   * maxFrame降順に並べ替える）。帯が重複登録された場合はfindMatchingFrameRatingが配列の
+   * 先頭側を優先する（重複のバリデーションは行わない）
+   */
+  frameRatings: OkizemeFrameRating[];
+};
+
+/**
+ * 置き攻めの木の1ノード。MoveNodeとは別の型にする（技マスタ由来のmoveName・コンボ専用の
+ * attributes等は持たない。状況・択の名前はlabelへ自由記述する）。
+ * {id, children} を満たすため、src/lib/tree の木構造エンジン（レイアウト計算・ドラッグ操作・
+ * コネクタ描画・展開アニメーション）はMoveNodeと同じ実装をジェネリックに再利用できる
+ */
+export type OkizemeNode = {
+  id: string;
+  label: string; // 状況・択の名前（例:「投げ」「中足払い重ね」）。自由記述
+  specialNote: string;
+  stats: OkizemeStats;
+  createdBy: string;
+  createdAt: string;
+  children: OkizemeNode[];
+  // 名前付きグループ（Character.namedOkizemeGroups）の一員なら、そのグループのid。
+  // 同じgroupIdを持つノードが連続する区間がまとめて1つの折りたたみピルとして表示される
+  // （MoveNode.groupIdと同じ考え方。2026-10-13ユーザー要望：複数の分岐を1つのノードに
+  // まとめて管理したい）
+  groupId?: string;
+};
+
+/** 1本の置き攻め木（森の中の1本。Character.okizemeTreesの要素） */
+export type OkizemeTree = {
+  id: string;
+  label: string; // 「後ろ投げ」のような木の名前
+  root: OkizemeNode;
 };
 
 export type Character = {
@@ -497,6 +718,14 @@ export type Character = {
   moveList: MoveDefinition[];
   comboTrees: ComboTree[];
   namedComboGroups: NamedComboGroup[];
+  // キャラクター横断で共有する置き攻めライブラリ（コンボ木とは独立した森）。
+  // 2026-10-09ユーザー要望：コンボごとに置き攻めを再登録せずに済むよう、置き攻めだけを
+  // まとめて登録し、各コンボの末端ノードからは選択するだけにしたい
+  okizemeTrees: OkizemeTree[];
+  // 置き攻め木の名前付きグループのカタログ（OkizemeNode.groupId が参照する）。
+  // NamedComboGroup型（{id,name}）をそのまま再利用する（フィールド自体にコンボ固有の
+  // 内容が無いため。2026-10-13ユーザー要望）
+  namedOkizemeGroups: NamedComboGroup[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;

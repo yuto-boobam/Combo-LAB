@@ -26,8 +26,7 @@ export function createDefaultFinishingMoveOption(
     overallRating: null,
     isOverallRatingAutoSynced: true,
     plusFrame: null,
-    isThrowRange: false,
-    canOkizeme: false,
+    okizemeUnavailable: false,
   };
 }
 
@@ -45,12 +44,13 @@ export const DEFAULT_BRANCH_STATS: ComboBranchStats = {
   saGaugeRating: null,
   carryRating: null,
   okizemeRating: null,
+  isOkizemeFromLibrary: false,
+  linkedOkizemeNodeRef: null,
   difficultyRating: null,
   overallRating: null,
   isOverallRatingAutoSynced: true,
   plusFrame: null,
-  isThrowRange: false,
-  canOkizeme: false,
+  okizemeUnavailable: false,
   isFavorite: false,
   startHitCondition: null,
   isJustParryStart: false,

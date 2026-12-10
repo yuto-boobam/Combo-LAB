@@ -10,9 +10,13 @@ import { useAppStore } from '../store';
 import type { Character } from '../types';
 import { getStoredFileHandle, setStoredFileHandle } from '../utils/fileHandleStore';
 import { downloadJson } from '../utils/downloadJson';
-import { canEditComboShowcaseLocally, canEditMoveStatsLocally } from '../utils/localEditAccess';
+import {
+  canEditComboShowcaseLocally,
+  canEditMoveDefinitionsLocally,
+  canEditMoveStatsLocally,
+} from '../utils/localEditAccess';
 import PatchNotesModal from './patchNotes/PatchNotesModal';
-import { NicknameDisplay } from './NicknameDisplay';
+import { NicknameDisplay, type NicknameDisplayHandle } from './NicknameDisplay';
 
 const isFileSystemAccessSupported =
   typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function';
@@ -81,14 +85,24 @@ export default function Header({
   const closePatchNotesModal = useAppStore((state) => state.closePatchNotesModal);
 
   const restoreCharacters = useAppStore((state) => state.restoreCharacters);
+  const characters = useAppStore((state) => state.characters);
   const moveStatsDatabase = useAppStore((state) => state.moveStatsDatabase);
   const restoreMoveStatsDatabase = useAppStore((state) => state.restoreMoveStatsDatabase);
   const canEditMoveStats = !isGuest && canEditMoveStatsLocally();
   const canEditComboShowcase = !isGuest && canEditComboShowcaseLocally();
+  const canEditMoveDefinitions = !isGuest && canEditMoveDefinitionsLocally();
 
   const [isBackupMenuOpen, setIsBackupMenuOpen] = useState(false);
   const [backupMenuPosition, setBackupMenuPosition] = useState({ top: 0, right: 0 });
   const backupButtonRef = useRef<HTMLButtonElement>(null);
+  // ログアウトは1セッションに1回あるかないかの操作のため、パッチノート／バックアップと
+  // 同列の常時表示ボタンにはせず、ニックネーム表示の隣の小さなアカウントメニューに
+  // まとめた（2026-11-01ユーザー指摘：使用頻度が高くないのに右側のボタン列に
+  // 常に陣取っているのは違和感がある）
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
+  const [accountMenuPosition, setAccountMenuPosition] = useState({ top: 0, left: 0 });
+  const accountButtonRef = useRef<HTMLButtonElement>(null);
+  const nicknameDisplayRef = useRef<NicknameDisplayHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const moveStatsFileInputRef = useRef<HTMLInputElement>(null);
   // キャラごとにファイルハンドルをキャッシュする（単一のrefだと、Headerを
@@ -104,6 +118,14 @@ export default function Header({
       });
     }
     setIsBackupMenuOpen((open) => !open);
+  };
+
+  const handleAccountButtonClick = () => {
+    const rect = accountButtonRef.current?.getBoundingClientRect();
+    if (rect) {
+      setAccountMenuPosition({ top: rect.bottom + 6, left: rect.left });
+    }
+    setIsAccountMenuOpen((open) => !open);
   };
 
   const handleExport = () => {
@@ -147,6 +169,43 @@ export default function Header({
   const handleExportMoveStats = () => {
     downloadJson('combo-lab-move-stats.json', moveStatsDatabase);
     setIsBackupMenuOpen(false);
+  };
+
+  const handleExportMoveDefinitions = () => {
+    const moveDefinitionsByCharacter = Object.fromEntries(
+      characters.map((character) => [character.id, character.moveList]),
+    );
+    downloadJson('combo-lab-move-definitions.json', moveDefinitionsByCharacter);
+    setIsBackupMenuOpen(false);
+  };
+
+  // 技データの「プロジェクトへ保存」と同じ考え方（vite-plugins/comboLabLocalApiPlugin.ts参照）
+  const handleSaveToProjectMoveDefinitions = async () => {
+    setIsBackupMenuOpen(false);
+
+    const moveDefinitionsByCharacter = Object.fromEntries(
+      characters.map((character) => [character.id, character.moveList]),
+    );
+
+    try {
+      const response = await fetch('/__combo-lab-api/move-definitions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(moveDefinitionsByCharacter),
+      });
+
+      if (!response.ok) {
+        const message = await response.text();
+        window.alert(`プロジェクトへの保存に失敗しました。${message}`);
+        return;
+      }
+
+      window.alert('技登録情報をプロジェクトに保存しました。');
+    } catch {
+      window.alert(
+        'プロジェクトへの保存に失敗しました。npm run devで起動しているか確認してください。',
+      );
+    }
   };
 
   const handleImportMoveStatsButtonClick = () => {
@@ -313,7 +372,60 @@ export default function Header({
 
             <div style={styles.divider} />
 
-            <NicknameDisplay showDivider={false} />
+            <NicknameDisplay ref={nicknameDisplayRef} showDivider={false} />
+
+            <div style={styles.backupMenuWrapper}>
+              <button
+                ref={accountButtonRef}
+                type="button"
+                style={styles.accountMenuButton}
+                onClick={handleAccountButtonClick}
+                title="アカウントメニュー"
+                aria-haspopup="menu"
+                aria-expanded={isAccountMenuOpen}
+              >
+                👤
+              </button>
+
+              {isAccountMenuOpen && (
+                <>
+                  <div style={styles.backupMenuOverlay} onClick={() => setIsAccountMenuOpen(false)} />
+                  <div
+                    style={{
+                      ...styles.backupMenu,
+                      top: accountMenuPosition.top,
+                      left: accountMenuPosition.left,
+                    }}
+                    role="menu"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      style={styles.backupMenuItem}
+                      onClick={() => {
+                        setIsAccountMenuOpen(false);
+                        nicknameDisplayRef.current?.startEditing();
+                      }}
+                    >
+                      <span>✏️</span>
+                      <span>ニックネームを変更</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      style={styles.backupMenuItem}
+                      onClick={() => {
+                        setIsAccountMenuOpen(false);
+                        void logout();
+                      }}
+                    >
+                      <span>🚪</span>
+                      <span>ログアウト</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
 
             {isGuest && <span style={styles.guestBadge}>閲覧専用</span>}
           </div>
@@ -451,6 +563,31 @@ export default function Header({
                           </button>
                         </>
                       )}
+
+                      <div style={styles.backupMenuDivider} />
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        style={styles.backupMenuItem}
+                        onClick={handleExportMoveDefinitions}
+                      >
+                        <span>⬇️</span>
+                        <span>技登録情報をエクスポート（全キャラぶん）</span>
+                      </button>
+
+                      {canEditMoveDefinitions && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          style={styles.backupMenuItem}
+                          onClick={handleSaveToProjectMoveDefinitions}
+                          title="開発サーバーを経由して、プロジェクト内のJSONファイルへ直接保存します"
+                        >
+                          <span>💽</span>
+                          <span>技登録情報をプロジェクトへ保存</span>
+                        </button>
+                      )}
                     </div>
                   </>
                 )}
@@ -471,18 +608,6 @@ export default function Header({
                 />
               </div>
             )}
-
-            <button
-              type="button"
-              style={styles.logoutButton}
-              onClick={() => {
-                void logout();
-              }}
-              title="ログアウト"
-            >
-              <span>🚪</span>
-              <span style={styles.compactButtonText}>ログアウト</span>
-            </button>
 
             {trailingSlot}
           </div>
@@ -653,21 +778,19 @@ const styles: Record<string, CSSProperties> = {
     cursor: 'pointer',
     whiteSpace: 'nowrap',
   },
-  logoutButton: {
+  accountMenuButton: {
+    width: 32,
     height: 32,
     flexShrink: 0,
     display: 'inline-flex',
     alignItems: 'center',
-    gap: 6,
-    borderRadius: 11,
-    border: '1px solid var(--accent-rose-border)',
-    background: 'var(--accent-rose-bg)',
-    color: 'var(--accent-rose-text)',
-    padding: '0 9px',
-    fontSize: 12,
-    fontWeight: 900,
+    justifyContent: 'center',
+    borderRadius: '50%',
+    border: '2px solid var(--accent-blue-border)',
+    background: 'var(--accent-blue-bg)',
+    fontSize: 15,
+    lineHeight: 1,
     cursor: 'pointer',
-    whiteSpace: 'nowrap',
   },
   backupMenuOverlay: {
     position: 'fixed',
@@ -734,7 +857,7 @@ const styles: Record<string, CSSProperties> = {
   breadcrumbLabel: {
     flex: '0 0 auto',
     color: 'var(--text-muted)',
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: 800,
   },
   breadcrumbContent: {
@@ -751,7 +874,7 @@ const styles: Record<string, CSSProperties> = {
     alignItems: 'center',
     gap: 6,
     color: 'var(--text-secondary)',
-    fontSize: 12,
+    fontSize: 15,
   },
   breadcrumbItem: {
     display: 'inline-flex',
@@ -767,7 +890,7 @@ const styles: Record<string, CSSProperties> = {
     color: 'var(--text-secondary)',
     padding: 0,
     cursor: 'pointer',
-    fontSize: 12,
+    fontSize: 15,
   },
   breadcrumbCurrent: {
     color: 'var(--text-primary)',

@@ -227,6 +227,7 @@ const styles: Record<string, CSSProperties> = {
     minHeight: 42,
     borderRadius: 12,
     border: '1px solid rgba(148, 163, 184, 0.14)',
+    outline: 'none',
     background: 'rgba(2, 6, 23, 0.5)',
     color: '#cbd5e1',
     cursor: 'pointer',

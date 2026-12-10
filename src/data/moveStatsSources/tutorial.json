@@ -13,7 +13,9 @@
           "minDamageGuaranteePercent": null,
           "dGaugeGainDuringRush": null,
           "groundPlusFrame": "",
-          "airPlusFrame": ""
+          "airPlusFrame": "",
+          "cancelType": null,
+          "cancelableSuperArts": []
         }
       ],
       "cancelableSuperArtNames": [],

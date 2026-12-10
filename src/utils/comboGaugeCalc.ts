@@ -273,6 +273,29 @@ function findMoveForNode(node: MoveNode, moveList: MoveDefinition[]): MoveDefini
 }
 
 /**
+ * 「直前の技の直後にしか出せない」制約(requiredPrecedingMoveName)を持つ技の一部は、
+ * 直前の技自体は実際には別ヒットとして数えるべきでない「経由のためだけの技」
+ * （例: マノンのメダル切り替え等）のことがある。そういう技にはMoveDefinition.
+ * excludesPrecedingMoveFromDamageを付けてもらい、その技がpath上に見つかった場合、
+ * 直前のノード（インデックスで1つ前）をダメージ・ゲージ計算から自動的に除外する
+ * （空振り属性の手動付与に頼らない。木の上で実際に親子関係になっている以上、
+ * MoveNamePicker.tsx側で配置時にrequiredPrecedingMoveName/Strengthの制約は既に
+ * 満たされている前提でよいため、ここで強度までは検証し直さない。
+ * 2026-11-01ユーザー要望）
+ */
+function precedingExclusionIndexSet(path: MoveNode[], moveList: MoveDefinition[]): Set<number> {
+  const excluded = new Set<number>();
+  path.forEach((node, index) => {
+    if (index === 0) return;
+    const move = findMoveForNode(node, moveList);
+    if (move?.requiredPrecedingMoveName && move.excludesPrecedingMoveFromDamage) {
+      excluded.add(index - 1);
+    }
+  });
+  return excluded;
+}
+
+/**
  * その技が使っているLv.の範囲(最小〜最大)を求める。強度ごとの一覧(specialVariantsByStrength)・
  * フラットな一覧(specialVariantOptions、strengthMode==='level'な技用)の両方から集める。
  * イングリッドのビームのように、最小Lv.は通常版でしか存在せず、最大Lv.はOD版でしか
@@ -374,27 +397,63 @@ function applyOdVariantLookup(node: MoveNode, name: string): string {
 }
 
 /**
+ * branchStats.usesCAが付いたSA3ノードの技データ参照キーを「CA」へ差し替える。
+ * CAは体力25%以下でのみ使えるSA3の強化版で、木の中に独立したノードとして置くのではなく
+ * 「このノードはSA3を最後に選んだ結果CAになった」という枝単位の状態として表す方針にした
+ * （2026-10-16ユーザー指摘）。対象はSA3そのもの（特殊性能等の合成名は対象外）のみ
+ */
+function applyCriticalArtLookup(node: MoveNode, name: string): string {
+  if (!node.branchStats?.usesCA) return name;
+  return name === 'SA3' ? 'CA' : name;
+}
+
+/**
+ * moveNameが「SA1/SA2/SA3」「弱K/中K」のように「/」区切りで複数の行動を束ねたノード
+ * （わざわざ枝を分岐させるほどではない、選択の猶予がある行動）の技データ参照キーを、
+ * 実際に使った1つ（node.resolvedBundledMoveName）へ差し替える。束ねて1つのノードへ
+ * まとめて登録できるようにした（MoveNamePicker.tsxの「複数選択で束ねる」モード参照。
+ * 2026-10-16ユーザー要望のSA束ね登録を、2026-11-05ユーザー要望で全カテゴリへ一般化し、
+ * 解決結果も枝の終端限定(旧ComboBranchStats.resolvedSuperArtName)からノード自身へ
+ * 移した）。まだ選んでいない（null）間は束ねた文字列のまま返す＝技データが見つからず
+ * 自動計算欄は空欄になる（他の未選択ケースと同じ扱い）
+ */
+function applyBundledMoveLookup(node: MoveNode, name: string): string {
+  if (!name.includes('/')) return name;
+  return node.resolvedBundledMoveName ?? name;
+}
+
+/**
  * 技データベースを引く際のキーを求める。末端ノード（targetNodeそのもの）が
  * `branchStats.finishingSpecialVariant`を持っていれば、ノード自体は特殊性能を選ばず
  * 技名だけ（例:「SA1」）で置かれているだけなので、実際に使った特殊性能を合成したキー
  * （例:「SA1(Lv. 1)」）を使う。それ以外は従来通りnode.moveNameそのまま。
- * さらに、usesODが付いていればapplyOdVariantLookupでOD版専用のキーへ差し替える
+ * さらに、「SA1/SA2/SA3」のような束ねたノードはapplyBundledMoveLookupで実際に使った
+ * 1つの技名へ先に差し替えてから特殊性能を合成する（束ねたままだと`SA1/SA2/SA3(Lv. 1)`の
+ * ような存在しないキーになってしまうため。2026-10-16ユーザー指摘：束ねたノードでも
+ * Lv.等の特殊性能を選べないとバグの原因になる）。usesCAが付いたSA3ノードは
+ * applyCriticalArtLookupでCAのキーへ、usesODが付いたノードはapplyOdVariantLookupで
+ * OD版専用のキーへ、それぞれ差し替える
  */
 export function lookupMoveName(node: MoveNode, isTargetNode: boolean): string {
+  const resolvedMoveName = applyBundledMoveLookup(node, node.moveName);
   const variant = isTargetNode ? node.branchStats?.finishingSpecialVariant : null;
-  const baseName = variant ? `${node.moveName}(${variant})` : node.moveName;
-  return applyOdVariantLookup(node, baseName);
+  const baseName = variant ? `${resolvedMoveName}(${variant})` : resolvedMoveName;
+  return applyOdVariantLookup(node, applyCriticalArtLookup(node, baseName));
 }
 
 /**
- * SA(superArt)判定用に、moveNameから特殊性能の`(...)`部分を取り除いた「素の技名」を返す。
- * moveListに登録されているSAのMoveDefinition.nameは特殊性能を含まない素の名前
- * （例:「SA1」）なので、ノードのmoveNameが`SA1(Lv. 1)`のように特殊性能込みで確定している
- * 場合でも正しくSAとして検出できるようにする
+ * SA(superArt)判定用に、ノードの技データ参照名から特殊性能の`(...)`部分を取り除いた
+ * 「素の技名」を返す。moveListに登録されているSAのMoveDefinition.nameは特殊性能を含まない
+ * 素の名前（例:「SA1」）なので、ノードのmoveNameが`SA1(Lv. 1)`のように特殊性能込みで
+ * 確定している場合でも正しくSAとして検出できるようにする。「SA1/SA2/SA3」のように束ねた
+ * ノードは、先にapplyBundledMoveLookupで実際に使った1つへ解決してから判定する
+ * （2026-10-16ユーザー指摘：束ねたノードがSA判定から漏れ、パニッシュカウンター時の
+ * Dゲージ削り等が計算されなくなるバグの修正）
  */
-function baseMoveName(moveName: string): string {
-  const parenIndex = moveName.indexOf('(');
-  return parenIndex === -1 ? moveName : moveName.slice(0, parenIndex);
+function baseMoveName(node: MoveNode): string {
+  const resolved = applyBundledMoveLookup(node, node.moveName);
+  const parenIndex = resolved.indexOf('(');
+  return parenIndex === -1 ? resolved : resolved.slice(0, parenIndex);
 }
 
 /**
@@ -406,6 +465,7 @@ function baseMoveName(moveName: string): string {
 function buildSaGaugeSteps(
   characterId: string,
   moveStatsDatabase: MoveStatsDatabase,
+  moveList: MoveDefinition[],
   path: MoveNode[],
 ): GaugeStep[] | null {
   const characterStats = moveStatsDatabase[characterId];
@@ -413,14 +473,17 @@ function buildSaGaugeSteps(
 
   const steps: GaugeStep[] = [];
   let hasAnyData = false;
+  const precedingExclusion = precedingExclusionIndexSet(path, moveList);
 
   path.forEach((node, index) => {
     // 空振り/ガードは実際にヒットしていないため、technique側にSAゲージ回収量が
     // 登録されていても加算しない（damage側のbuildFlatDamageHits・Dゲージ側の
     // buildDGaugeContributionsと同じ扱い。2026-09-29ユーザー指摘：派生技に派生する前に
-    // 空振り扱いで止めた技のSAゲージが誤加算されていた）
+    // 空振り扱いで止めた技のSAゲージが誤加算されていた）。派生のためだけに経由した技
+    // （自動判定。precedingExclusionIndexSet参照）も同じ扱いにする
     if (
-      node.attributes.some((attribute) => attribute.type === 'whiff' || attribute.type === 'guard')
+      node.attributes.some((attribute) => attribute.type === 'whiff' || attribute.type === 'guard') ||
+      precedingExclusion.has(index)
     ) {
       steps.push({ label: node.moveName, value: 0 });
       return;
@@ -442,6 +505,7 @@ function buildSaGaugeSteps(
 export function calculateBranchSaGaugeChange(
   characterId: string,
   moveStatsDatabase: MoveStatsDatabase,
+  moveList: MoveDefinition[],
   root: MoveNode,
   targetNodeId: string,
   finishingMove: FinishingMoveSelection | null = null,
@@ -450,7 +514,7 @@ export function calculateBranchSaGaugeChange(
   const path = resolvePath(rawPath, finishingMove);
   if (!path) return null;
 
-  const steps = buildSaGaugeSteps(characterId, moveStatsDatabase, path);
+  const steps = buildSaGaugeSteps(characterId, moveStatsDatabase, moveList, path);
   if (!steps) return null;
 
   return steps.reduce((sum, step) => sum + step.value, 0);
@@ -463,6 +527,7 @@ export function calculateBranchSaGaugeChange(
 export function calculateBranchSaGaugeBreakdown(
   characterId: string,
   moveStatsDatabase: MoveStatsDatabase,
+  moveList: MoveDefinition[],
   root: MoveNode,
   targetNodeId: string,
   finishingMove: FinishingMoveSelection | null = null,
@@ -471,7 +536,7 @@ export function calculateBranchSaGaugeBreakdown(
   const path = resolvePath(rawPath, finishingMove);
   if (!path) return null;
 
-  const steps = buildSaGaugeSteps(characterId, moveStatsDatabase, path);
+  const steps = buildSaGaugeSteps(characterId, moveStatsDatabase, moveList, path);
   if (!steps) return null;
 
   return { steps, total: steps.reduce((sum, step) => sum + step.value, 0) };
@@ -515,7 +580,7 @@ export function calculateBranchOpponentDGaugeChip(
     if (node.attributes.some((attribute) => attribute.type === 'whiff' || attribute.type === 'guard')) return;
 
     const isSuperArt = moveList.some(
-      (move) => move.name === baseMoveName(node.moveName) && move.category === 'superArt',
+      (move) => move.name === baseMoveName(node) && move.category === 'superArt',
     );
     const isPunishCounterNode = node.attributes.some((attribute) => attribute.type === 'punishCounter');
     if (!isSuperArt && !isPunishCounterNode) return;
@@ -597,6 +662,7 @@ function buildDGaugeContributions(
   let inRush = false;
   const contributions: GaugeStep[] = [];
   let firstConsumptionIndex: number | null = null;
+  const precedingExclusion = precedingExclusionIndexSet(path, moveList);
 
   path.forEach((node, index) => {
     const isTargetNode = index === path.length - 1;
@@ -623,6 +689,11 @@ function buildDGaugeContributions(
       contributions.push({ label: node.moveName, value: 0, isConsuming: isConsumingNode }); // ガード回復量は未実装
       return;
     }
+    if (precedingExclusion.has(index)) {
+      // 派生のためだけに経由した技（自動判定。precedingExclusionIndexSet参照）
+      contributions.push({ label: node.moveName, value: 0, isConsuming: isConsumingNode });
+      return;
+    }
 
     if (!stats) {
       contributions.push({ label: node.moveName, value: 0, isConsuming: isConsumingNode });
@@ -631,7 +702,7 @@ function buildDGaugeContributions(
     hasAnyData = true;
 
     const isSuperArt = moveList.some(
-      (move) => move.name === baseMoveName(node.moveName) && move.category === 'superArt',
+      (move) => move.name === baseMoveName(node) && move.category === 'superArt',
     );
     // 歩きはラッシュ中でも例外的に回復できる（実機確認済み）。usesODが付いたノードも、
     // OD版として登録された数値（例: OD発動コストを織り込んだ-20000）自体が実際の
@@ -830,15 +901,17 @@ function buildFlatDamageHits(
   const flatHits: FlatDamageHit[] = [];
   let rushTriggerPosition: number | null = null;
   let hasAnyData = false;
+  const precedingExclusion = precedingExclusionIndexSet(path, moveList);
 
   path.forEach((node, index) => {
     const isTargetNode = index === path.length - 1;
     if (node.attributes.some((attribute) => attribute.type === 'whiff')) return;
     if (node.attributes.some((attribute) => attribute.type === 'guard')) return; // ガードはダメージ0
+    if (precedingExclusion.has(index)) return; // 派生のためだけに経由した技（自動判定）
 
     const stats = characterStats[lookupMoveName(node, isTargetNode)];
     const isSuperArt = moveList.some(
-      (move) => move.name === baseMoveName(node.moveName) && move.category === 'superArt',
+      (move) => move.name === baseMoveName(node) && move.category === 'superArt',
     );
     // キャンセルラッシュ/生ラッシュは名前で判定するシステム動作。加えて、チャージ等の
     // 「技データにdamage:0と明示登録されている＝実際にはダメージが存在しない行動」も同じ

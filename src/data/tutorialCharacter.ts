@@ -111,6 +111,8 @@ export function createTutorialCharacter(): Character {
     // 抽象的な名前は初見の人に伝わりにくいため、中身（共通1→共通2）が一目で分かる名前にする
     // （｜は改行トリガー。2026-08-27ユーザー指定）
     namedComboGroups: [{ id: groupId, name: 'グループ｜共通1->共通2' }],
+    okizemeTrees: [],
+    namedOkizemeGroups: [],
     createdBy: '',
     createdAt: now,
     updatedAt: now,

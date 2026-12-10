@@ -37,12 +37,13 @@ function makeBranchStats(overrides: Partial<ComboBranchStats> = {}): ComboBranch
     saGaugeRating: null,
     carryRating: null,
     okizemeRating: null,
+    isOkizemeFromLibrary: false,
+    linkedOkizemeNodeRef: null,
     difficultyRating: null,
     overallRating: null,
     isOverallRatingAutoSynced: true,
     plusFrame: null,
-    isThrowRange: false,
-    canOkizeme: false,
+    okizemeUnavailable: false,
     isFavorite: false,
     startHitCondition: null,
     isJustParryStart: false,
@@ -81,6 +82,7 @@ function makeHit(overrides: Partial<MoveHitStats> = {}): MoveHitStats {
     minDamageGuaranteePercent: null,
     dGaugeGainDuringRush: null,
     cancelType: null,
+    cancelableSuperArts: [],
     ...overrides,
   };
 }
@@ -107,9 +109,9 @@ describe('calculateBranchSaGaugeChange', () => {
       },
     };
 
-    expect(calculateBranchSaGaugeChange('ryu', moveStatsDatabase, a, 'c')).toBe(1800);
-    expect(calculateBranchSaGaugeChange('ryu', moveStatsDatabase, a, 'b')).toBe(800);
-    expect(calculateBranchSaGaugeChange('ryu', moveStatsDatabase, a, 'a')).toBe(300);
+    expect(calculateBranchSaGaugeChange('ryu', moveStatsDatabase, [], a, 'c')).toBe(1800);
+    expect(calculateBranchSaGaugeChange('ryu', moveStatsDatabase, [], a, 'b')).toBe(800);
+    expect(calculateBranchSaGaugeChange('ryu', moveStatsDatabase, [], a, 'a')).toBe(300);
   });
 
   it('末尾がSAだと、消費量として登録された負の値が効いて合計がマイナスに振れる', () => {
@@ -123,7 +125,7 @@ describe('calculateBranchSaGaugeChange', () => {
       },
     };
 
-    expect(calculateBranchSaGaugeChange('ingrid', moveStatsDatabase, starter, 'sa')).toBe(-2000);
+    expect(calculateBranchSaGaugeChange('ingrid', moveStatsDatabase, [], starter, 'sa')).toBe(-2000);
   });
 
   it('複数ヒット技は全段ぶんのSAゲージ増減を合計する', () => {
@@ -138,12 +140,12 @@ describe('calculateBranchSaGaugeChange', () => {
       },
     };
 
-    expect(calculateBranchSaGaugeChange('ingrid', moveStatsDatabase, node, 'grow')).toBe(1500);
+    expect(calculateBranchSaGaugeChange('ingrid', moveStatsDatabase, [], node, 'grow')).toBe(1500);
   });
 
   it('技データが1件も登録されていない経路ではnullを返す', () => {
     const node = makeNode('a', '未登録の技');
-    expect(calculateBranchSaGaugeChange('ingrid', {}, node, 'a')).toBeNull();
+    expect(calculateBranchSaGaugeChange('ingrid', {}, [], node, 'a')).toBeNull();
   });
 
   it('経路の一部だけ技データが無くても、登録済みの分だけで合計する', () => {
@@ -154,12 +156,12 @@ describe('calculateBranchSaGaugeChange', () => {
       ryu: { '弱P': makeStats([makeHit({ saGaugeGain: 300 })]) },
     };
 
-    expect(calculateBranchSaGaugeChange('ryu', moveStatsDatabase, a, 'b')).toBe(300);
+    expect(calculateBranchSaGaugeChange('ryu', moveStatsDatabase, [], a, 'b')).toBe(300);
   });
 
   it('対象ノードが木の中に存在しなければnullを返す', () => {
     const a = makeNode('a', '弱P');
-    expect(calculateBranchSaGaugeChange('ryu', {}, a, '存在しないid')).toBeNull();
+    expect(calculateBranchSaGaugeChange('ryu', {}, [], a, '存在しないid')).toBeNull();
   });
 
   it('空振り属性のノードは、技データにSAゲージ回収量が登録されていても加算しない（派生技に派生する前に止めた技等）', () => {
@@ -176,7 +178,7 @@ describe('calculateBranchSaGaugeChange', () => {
       },
     };
 
-    expect(calculateBranchSaGaugeChange('manon', moveStatsDatabase, cancelled, 'derived')).toBe(500);
+    expect(calculateBranchSaGaugeChange('manon', moveStatsDatabase, [], cancelled, 'derived')).toBe(500);
   });
 });
 
@@ -196,6 +198,22 @@ describe('calculateBranchOpponentDGaugeChip', () => {
     expect(
       calculateBranchOpponentDGaugeChip('ingrid', moveStatsDatabase, moveList, starter, 'sa'),
     ).toBe(2000);
+  });
+
+  it('「SA1/SA2」のように束ねたノードも、resolvedBundledMoveNameで解決した後はSAとして扱われる（2026-10-16回帰）', () => {
+    const sa = makeNode('sa', 'SA1/SA2', { resolvedBundledMoveName: 'SA1' });
+    const starter = makeNode('starter', '強P', { children: [sa] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      ryu: {
+        '強P': makeStats([makeHit({ dGaugeChipPunishCounter: 9999 })]),
+        SA1: makeStats([makeHit({ dGaugeChipPunishCounter: 2000 })]),
+      },
+    };
+    const moveList = [makeMove('SA1', 'superArt'), makeMove('SA2', 'superArt')];
+
+    // punishCounter属性が無くても、SAと判定されればdGaugeChipPunishCounterが加算される
+    expect(calculateBranchOpponentDGaugeChip('ryu', moveStatsDatabase, moveList, starter, 'sa')).toBe(2000);
   });
 
   it('末端のbranchStats.isJustParryStartがtrueなら合計を半分にする', () => {
@@ -573,6 +591,51 @@ describe('calculateBranchDGaugeMinimumRequired', () => {
 });
 
 describe('calculateBranchDamage', () => {
+  it('requiredPrecedingMoveName+excludesPrecedingMoveFromDamageが付いた技の直前ノードは、空振り属性を手動で付けなくても自動的にダメージ計算から除外される（マノンのメダル切り替え等）', () => {
+    const derived = makeNode('derived', 'グラン・フェッテ');
+    const cancelled = makeNode('cancelled', 'ランヴェルセ', { children: [derived] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      manon: {
+        'ランヴェルセ': makeStats([makeHit({ damage: 1000 })]),
+        'グラン・フェッテ': makeStats([makeHit({ damage: 500 })]),
+      },
+    };
+    const moveList: MoveDefinition[] = [
+      {
+        id: 'granfette',
+        name: 'グラン・フェッテ',
+        category: 'special',
+        requiredPrecedingMoveName: 'ランヴェルセ',
+        excludesPrecedingMoveFromDamage: true,
+      },
+    ];
+
+    expect(calculateBranchDamage('manon', moveStatsDatabase, moveList, cancelled, 'derived')).toBe(500);
+  });
+
+  it('requiredPrecedingMoveNameはあってもexcludesPrecedingMoveFromDamageが無ければ、直前ノードのダメージは通常通り加算される（追撃パターン等）', () => {
+    const derived = makeNode('derived', '追撃');
+    const base = makeNode('base', '大義の巨腕', { children: [derived] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      arjun: {
+        '大義の巨腕': makeStats([makeHit({ damage: 1000 })]),
+        '追撃': makeStats([makeHit({ damage: 500 })]),
+      },
+    };
+    const moveList: MoveDefinition[] = [
+      {
+        id: 'tsuigeki',
+        name: '追撃',
+        category: 'special',
+        requiredPrecedingMoveName: '大義の巨腕',
+      },
+    ];
+
+    expect(calculateBranchDamage('arjun', moveStatsDatabase, moveList, base, 'derived')).toBe(1500);
+  });
+
   it('実機確認済みの例を再現する: 始動補正20%の技→キャンセルラッシュ→無地の技 で3発目が68%換算になる', () => {
     const hitK = makeNode('hitK', '強K', { branchStats: makeBranchStats() });
     const rush = makeNode('rush', 'キャンセルラッシュ', { children: [hitK] });
@@ -1199,7 +1262,7 @@ describe('finishingMoveOptions（末端の直後、木にノードを追加せ�
     };
 
     expect(
-      calculateBranchSaGaugeChange('ryu', moveStatsDatabase, starter, 'after', {
+      calculateBranchSaGaugeChange('ryu', moveStatsDatabase, [], starter, 'after', {
         name: 'SA3',
         specialVariant: null,
       }),
@@ -1473,7 +1536,7 @@ describe('usesODによる参照キーの切り替え（OD版は同じLv.の別�
       },
     };
 
-    expect(calculateBranchSaGaugeChange('ingrid', moveStatsDatabase, starter, 'beam')).toBe(900);
+    expect(calculateBranchSaGaugeChange('ingrid', moveStatsDatabase, [], starter, 'beam')).toBe(900);
     expect(calculateBranchDGaugeChange('ingrid', moveStatsDatabase, BEAM_MOVE_LIST, starter, 'beam')).toBe(
       500,
     );
@@ -1501,6 +1564,136 @@ describe('usesODによる参照キーの切り替え（OD版は同じLv.の別�
     expect(calculateBranchDGaugeChange('ingrid', moveStatsDatabase, BEAM_MOVE_LIST, starter, 'beam')).toBe(
       -19000,
     );
+  });
+});
+
+describe('branchStats.usesCAによる参照キーの切り替え（SA3は体力25%以下でCAになる）', () => {
+  const moveList: MoveDefinition[] = [makeMove('強P', 'normal'), makeMove('SA3', 'superArt')];
+
+  it('usesCAが付いたSA3ノードは、SA3ではなくCAの登録済みデータを参照する', () => {
+    const sa3 = makeNode('sa3', 'SA3', { branchStats: makeBranchStats({ usesCA: true }) });
+    const starter = makeNode('starter', '強P', { children: [sa3] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      ryu: {
+        '強P': makeStats([makeHit({ damage: 900 })]),
+        SA3: makeStats([makeHit({ damage: 4000 })]),
+        CA: makeStats([makeHit({ damage: 4500 })]),
+      },
+    };
+
+    expect(calculateBranchDamage('ryu', moveStatsDatabase, moveList, starter, 'sa3')).toBe(5400);
+  });
+
+  it('usesCAが付いていなければ、SA3のデータをそのまま使う', () => {
+    const sa3 = makeNode('sa3', 'SA3', { branchStats: makeBranchStats({ usesCA: false }) });
+    const starter = makeNode('starter', '強P', { children: [sa3] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      ryu: {
+        '強P': makeStats([makeHit({ damage: 900 })]),
+        SA3: makeStats([makeHit({ damage: 4000 })]),
+        CA: makeStats([makeHit({ damage: 9999 })]),
+      },
+    };
+
+    expect(calculateBranchDamage('ryu', moveStatsDatabase, moveList, starter, 'sa3')).toBe(4900);
+  });
+
+  it('SA3以外のノードにusesCAが付いていても無視される（対象はSA3のみ）', () => {
+    const sa1 = makeNode('sa1', 'SA1', { branchStats: makeBranchStats({ usesCA: true }) });
+    const starter = makeNode('starter', '強P', { children: [sa1] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      ryu: {
+        '強P': makeStats([makeHit({ damage: 900 })]),
+        SA1: makeStats([makeHit({ damage: 2000 })]),
+        CA: makeStats([makeHit({ damage: 9999 })]),
+      },
+    };
+
+    expect(
+      calculateBranchDamage('ryu', moveStatsDatabase, [...moveList, makeMove('SA1', 'superArt')], starter, 'sa1'),
+    ).toBe(2900);
+  });
+});
+
+describe('node.resolvedBundledMoveNameによる参照キーの切り替え（「SA1/SA2/SA3」のように束ねたノードは実際に使った1つを選ぶ）', () => {
+  const moveList: MoveDefinition[] = [makeMove('強P', 'normal'), makeMove('SA1/SA2/SA3', 'superArt')];
+
+  it('resolvedBundledMoveNameで選んだ技の登録済みデータを参照する', () => {
+    const sa = makeNode('sa', 'SA1/SA2/SA3', { resolvedBundledMoveName: 'SA2' });
+    const starter = makeNode('starter', '強P', { children: [sa] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      ryu: {
+        '強P': makeStats([makeHit({ damage: 900 })]),
+        SA1: makeStats([makeHit({ damage: 2000 })]),
+        SA2: makeStats([makeHit({ damage: 3000 })]),
+        SA3: makeStats([makeHit({ damage: 4000 })]),
+      },
+    };
+
+    expect(calculateBranchDamage('ryu', moveStatsDatabase, moveList, starter, 'sa')).toBe(3900);
+  });
+
+  it('resolvedBundledMoveNameで選んだ技が特殊性能あり(Lv.等)の場合、finishingSpecialVariantと合成したキーを参照する（束ねたままだと存在しないキーになるバグの回帰）', () => {
+    const sa = makeNode('sa', 'SA1/SA2/SA3', {
+      resolvedBundledMoveName: 'SA2',
+      branchStats: makeBranchStats({ finishingSpecialVariant: 'SA2|Lv. 1' }),
+    });
+    const starter = makeNode('starter', '強P', { children: [sa] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      ryu: {
+        '強P': makeStats([makeHit({ damage: 900 })]),
+        'SA2(SA2|Lv. 1)': makeStats([makeHit({ damage: 2800 })]),
+        // 束ねたままの誤ったキーが登録されていても、これを拾ってはいけない
+        'SA1/SA2/SA3(SA2|Lv. 1)': makeStats([makeHit({ damage: 9999 })]),
+      },
+    };
+
+    expect(calculateBranchDamage('ryu', moveStatsDatabase, moveList, starter, 'sa')).toBe(3700);
+  });
+
+  it('まだ選んでいない（resolvedBundledMoveNameがnull）間は、束ねた文字列のまま＝技データ未登録扱いになる', () => {
+    const sa = makeNode('sa', 'SA1/SA2/SA3', { branchStats: makeBranchStats() });
+    const starter = makeNode('starter', '強P', { children: [sa] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      ryu: {
+        '強P': makeStats([makeHit({ damage: 900 })]),
+        SA1: makeStats([makeHit({ damage: 2000 })]),
+        SA2: makeStats([makeHit({ damage: 3000 })]),
+        SA3: makeStats([makeHit({ damage: 4000 })]),
+      },
+    };
+
+    // SAぶんの技データが見つからず「強P」の900のみ
+    expect(calculateBranchDamage('ryu', moveStatsDatabase, moveList, starter, 'sa')).toBe(900);
+  });
+
+  it('「/」を含まない通常のノードは、resolvedBundledMoveNameが設定されていても無視される', () => {
+    const sa1 = makeNode('sa1', 'SA1', { resolvedBundledMoveName: 'SA3' });
+    const starter = makeNode('starter', '強P', { children: [sa1] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      ryu: {
+        '強P': makeStats([makeHit({ damage: 900 })]),
+        SA1: makeStats([makeHit({ damage: 2000 })]),
+        SA3: makeStats([makeHit({ damage: 9999 })]),
+      },
+    };
+
+    expect(
+      calculateBranchDamage(
+        'ryu',
+        moveStatsDatabase,
+        [...moveList, makeMove('SA1', 'superArt')],
+        starter,
+        'sa1',
+      ),
+    ).toBe(2900);
   });
 });
 
@@ -1545,9 +1738,9 @@ describe('node.hitIndices（複数ヒット技のうち実際に何段目が当�
     const onlyFirst = makeNode('n', '強K', { hitIndices: [1] });
     const onlySecond = makeNode('n', '強K', { hitIndices: [2] });
 
-    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, full, 'n')).toBe(500);
-    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, onlyFirst, 'n')).toBe(300);
-    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, onlySecond, 'n')).toBe(200);
+    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, [], full, 'n')).toBe(500);
+    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, [], onlyFirst, 'n')).toBe(300);
+    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, [], onlySecond, 'n')).toBe(200);
   });
 
   it('calculateBranchDGaugeChange: hitIndicesに[2, 3]を指定すると、4段技のうち中間の段だけを合計する', () => {
@@ -1592,9 +1785,9 @@ describe('node.hitIndices（複数ヒット技のうち実際に何段目が当�
     const outOfRange = makeNode('n', '強K', { hitIndices: [5] });
     const unset = makeNode('n', '強K');
 
-    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, allSelected, 'n')).toBe(500);
-    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, outOfRange, 'n')).toBe(500);
-    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, unset, 'n')).toBe(500);
+    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, [], allSelected, 'n')).toBe(500);
+    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, [], outOfRange, 'n')).toBe(500);
+    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, [], unset, 'n')).toBe(500);
   });
 });
 

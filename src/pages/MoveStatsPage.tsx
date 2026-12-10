@@ -27,14 +27,15 @@ import type { CSSProperties, WheelEvent } from 'react';
 import { useAppStore, useVisibleCharacters } from '../store';
 import Header from '../components/Header';
 import AccordionSection from '../components/AccordionSection';
-import type { CancelType, MoveHitStats, MoveStats, MoveStrength } from '../types';
+import type { CancelType, MoveCommand, MoveDefinition, MoveHitStats, MoveStats, MoveStrength, SuperArtLevel } from '../types';
+import { SUPER_ART_LEVELS } from '../types';
 import { NORMAL_MOVE_NAMES, SYSTEM_MOVE_NAMES } from '../data/commonMoves';
-import { canEditMoveStatsLocally } from '../utils/localEditAccess';
+import { canEditMoveStatsLocally, canConfigureMoveDefinitionsLocally } from '../utils/localEditAccess';
 import { deriveCancelableSuperArtNames } from '../utils/cancelType';
-import { getSpecialVariantOptions } from '../utils/specialVariant';
-import { calculateOdLevelConstraintForVariant } from '../utils/comboGaugeCalc';
-
-const SPECIAL_MOVE_STRENGTHS: MoveStrength[] = ['弱', '中', '強', 'OD'];
+import { CommandEditor } from '../components/combo/CommandEditor';
+import { ButtonIcon } from '../components/icons/ButtonIcon';
+import { parseMoveNameBadges } from '../utils/parseNormalMoveName';
+import { buildSpecialMoveRows, parseOdComboStrengths } from '../utils/moveCommandDisplay';
 
 // number欄にフォーカスしたままマウスホイールを回すと、ブラウザの既定動作で値が
 // 意図せず増減してしまう（技データを見ながらスクロールしている時の誤操作事故になりやすい）
@@ -43,12 +44,20 @@ function blurOnWheel(event: WheelEvent<HTMLInputElement>) {
   event.currentTarget.blur();
 }
 
-// 「キャンセルの種類」ボタンは通常技・必殺技で選択肢が異なる（2026-08-27ユーザー指定）。
-// 通常技は「全般/SAすべて」のような広いキャンセル先を、必殺技は「SA2以上/SA3のみ」の
-// ようなSAレベル基準の狭いキャンセル先を選ぶ（実機のキャンセルルートの違いに合わせる）。
-// 「一部の必殺」「不可」はどちらにも共通
-const NORMAL_MOVE_CANCEL_TYPES: CancelType[] = ['全般', 'SAすべて', '一部の必殺', '不可'];
-const SPECIAL_MOVE_CANCEL_TYPES: CancelType[] = ['SA2以上', 'SA3のみ', '一部の必殺', '不可'];
+// 技名の右に出す「コマンド入力」欄の、折りたたんだ状態での短い表示文字列
+function formatCommandPreview(command: MoveCommand | undefined): string {
+  if (!command) return '未登録';
+  if (command.kind === 'automatic') return '自動派生';
+  const directions = command.directions.length > 0 ? command.directions.join('') : '（方向なし）';
+  return `${directions}+${command.button}`;
+}
+
+// 「キャンセルの種類」ボタンは通常技・必殺技で共通（2026-10-20ユーザー指定で統一。
+// SAへのキャンセル可否はcancelableSuperArts側のSA1/SA2/SA3ボタンで個別に選ぶ）。
+// 「不可」は一番最後（SAボタン群よりも後）に表示するため分けて持つ
+// （2026-10-20ユーザー指摘：不可は一番最後にあるべき）
+const CANCEL_TYPE_OPTIONS: CancelType[] = ['全般', '一部の必殺'];
+const CANCEL_TYPE_IMPOSSIBLE: CancelType[] = ['不可'];
 
 // 数値ではなく自由記述の文字列として保存するフィールド（modifierのみ。有利フレームは
 // 2026-09-29ユーザー要望で技データ側から削除し、枝ごとの「プラスフレーム」欄への
@@ -65,6 +74,7 @@ const EMPTY_HIT: MoveHitStats = {
   minDamageGuaranteePercent: null,
   dGaugeGainDuringRush: null,
   cancelType: null,
+  cancelableSuperArts: [],
 };
 const EMPTY_STATS: MoveStats = {
   isMultiHit: false,
@@ -118,26 +128,24 @@ export function MoveStatsPage() {
   // strengthMode==='none'（強度が存在しない技）は`${技名}`の1行だけ、'normalOd'
   // （強度が無印とODの2つだけの技）は`${技名}`/`OD${技名}`の2行だけを用意する
   // （どちらも特殊性能の選択肢は持たない簡易モード。MoveNamePicker.tsx参照）
-  const specialMoveNames = specialMoves.flatMap((move) => {
-    if (move.strengthMode === 'level') {
-      const options = move.specialVariantOptions ?? [];
-      return options.flatMap((variant) => {
-        const constraint = calculateOdLevelConstraintForVariant(variant, move);
-        const rows: string[] = [];
-        if (constraint !== 'odOnly') rows.push(`${move.name}(${variant})`);
-        if (constraint === 'either' || constraint === 'odOnly') rows.push(`${move.name}(OD${variant})`);
-        return rows;
-      });
-    }
-    if (move.strengthMode === 'none') return [move.name];
-    if (move.strengthMode === 'normalOd') return [move.name, `OD${move.name}`];
-    return SPECIAL_MOVE_STRENGTHS.flatMap((strength) => {
-      const options = move.hasSpecialVariant ? getSpecialVariantOptions(move, strength) : [];
-      return options.length > 0
-        ? options.map((variant) => `${strength}${move.name}(${variant})`)
-        : [`${strength}${move.name}`];
-    });
-  });
+  // 技データ画面の「コマンド入力」欄（技名→コマンド入力の欄に表示するCommandEditor）は、
+  // 強度ごとに複数行へ展開された後も元のMoveDefinition（コマンドは強度に関わらず共通）を
+  // 編集できるよう、行名→MoveDefinitionの対応を名前生成と同時に作る
+  // （2026-10-24ユーザー要望：技名の右にコマンド入力を表示したい）
+  // 各行の強度（弱/中/強/OD）もあわせて持つ：コマンド入力欄のアイコンを強度に応じて
+  // 色分けし、ODは「任意のボタン2つ」を表すため丸アイコンを2つ並べて表示するのに使う
+  // （2026-10-28ユーザー要望）。strengthMode==='level'（イングリッドのビーム等）・
+  // 'none'（強度の無い技）は強度の概念が無いため付けない。'normalOd'（無印/ODの2択のみ）は
+  // OD側の行にだけ付ける（無印側は弱中強のどれか判別できないため）
+  const specialMoveNamePairs = buildSpecialMoveRows(specialMoves);
+  const specialMoveNames = specialMoveNamePairs.map((pair) => pair.name);
+  const moveDefinitionByRowName = new Map<string, MoveDefinition>([
+    ...uniqueMoves.map((move): [string, MoveDefinition] => [move.name, move]),
+    ...specialMoveNamePairs.map((pair): [string, MoveDefinition] => [pair.name, pair.move]),
+  ]);
+  const moveStrengthByRowName = new Map<string, MoveStrength | undefined>(
+    specialMoveNamePairs.map((pair) => [pair.name, pair.strength]),
+  );
   const superArtMoveNames = superArtMoves.flatMap((move) =>
     move.hasSpecialVariant && move.specialVariantOptions && move.specialVariantOptions.length > 0
       ? move.specialVariantOptions.map((variant) => `${move.name}(${variant})`)
@@ -175,7 +183,10 @@ export function MoveStatsPage() {
               moveNames={normalMoveNames}
               moveStats={moveStats}
               readOnly={readOnly}
-              cancelTypeOptions={NORMAL_MOVE_CANCEL_TYPES}
+              cancelTypeOptions={CANCEL_TYPE_OPTIONS}
+              showSuperArtCancelButtons
+              moveDefinitionByRowName={moveDefinitionByRowName}
+              moveStrengthByRowName={moveStrengthByRowName}
             />
           </AccordionSection>
 
@@ -192,7 +203,10 @@ export function MoveStatsPage() {
                 moveNames={specialMoveNames}
                 moveStats={moveStats}
                 readOnly={readOnly}
-                cancelTypeOptions={SPECIAL_MOVE_CANCEL_TYPES}
+                cancelTypeOptions={CANCEL_TYPE_OPTIONS}
+                showSuperArtCancelButtons
+                moveDefinitionByRowName={moveDefinitionByRowName}
+                moveStrengthByRowName={moveStrengthByRowName}
               />
             ) : (
               <p style={styles.emptyHint}>
@@ -250,6 +264,9 @@ function MoveStatsTable({
   showDuringRushColumn = false,
   saGaugeColumnLabel = 'SAゲージ回収',
   cancelTypeOptions = [],
+  showSuperArtCancelButtons = false,
+  moveDefinitionByRowName,
+  moveStrengthByRowName,
 }: {
   characterId: string;
   moveNames: string[];
@@ -269,11 +286,22 @@ function MoveStatsTable({
   saGaugeColumnLabel?: string;
   // 「キャンセルの種類」欄（段ごと）に出す選択肢。空配列（省略時）なら欄自体を出さない。
   // SA自身からSAへのキャンセルは無いため、superArt/systemセクションでは渡さない。
-  // 通常技/必殺技で選択肢の中身が異なる（呼び出し側がNORMAL_MOVE_CANCEL_TYPES /
-  // SPECIAL_MOVE_CANCEL_TYPESのどちらかを渡す。2026-08-27ユーザー指定）
   cancelTypeOptions?: CancelType[];
+  // SA1/SA2/SA3への個別キャンセル可否ボタンを出すか。SA自身からSAへのキャンセルは
+  // 無いため、normal/specialセクションだけtrueで渡す（2026-10-20ユーザー指定）
+  showSuperArtCancelButtons?: boolean;
+  // 行名→MoveDefinitionの対応。渡された技（特殊技・必殺技のみ。通常技や共通システムは
+  // MoveDefinitionを持たないため対象外）だけ、技名の右に「コマンド入力」を出す
+  // （2026-10-24ユーザー要望：技名→コマンド入力→複数ヒット、の順に並べたい）
+  moveDefinitionByRowName?: Map<string, MoveDefinition>;
+  // 行名→強度（弱/中/強/OD）の対応。必殺技のコマンド入力欄アイコンの色分け・OD時の
+  // 2連アイコン表示に使う（技名自体に強度が含まれない行は未設定のまま。2026-10-28ユーザー要望）
+  moveStrengthByRowName?: Map<string, MoveStrength | undefined>;
 }) {
   const setMoveStats = useAppStore((state) => state.setMoveStats);
+  const setMoveDefinitionCommand = useAppStore((state) => state.setMoveDefinitionCommand);
+  const [openCommandMoveId, setOpenCommandMoveId] = useState<string | null>(null);
+  const canEditCommand = canConfigureMoveDefinitionsLocally();
 
   const toggleMultiHit = (moveName: string) => {
     const current = moveStats[moveName] ?? EMPTY_STATS;
@@ -295,16 +323,30 @@ function MoveStatsTable({
   };
 
   // この段（複数ヒット技なら段ごと、単発技ならhits[0]）でのキャンセルの種類を選ぶ
-  // （同じ種類をもう一度押すと選択解除。2段技で両方の段が別々の種類を持てる）。
-  // 「全般」「SAすべて」「SA2以上」「SA3のみ」のいずれかが1段でもあれば、技全体を
-  // SA3(・CA)へキャンセル可能とみなしcancelableSuperArtNamesへ自動反映する
-  // （末端ノードの「SAで締める」機能はSA3のみを対象とする運用のため、個別にSA名を
-  // 選ばせる手動UIは廃止した。2026-08-26ユーザー指定）
+  // （同じ種類をもう一度押すと選択解除。2段技で両方の段が別々の種類を持てる）
   const setHitCancelType = (moveName: string, hitIndex: number, cancelType: CancelType) => {
     const current = moveStats[moveName] ?? EMPTY_STATS;
     const nextHits = current.hits.map((hit, index) =>
       index === hitIndex
         ? { ...hit, cancelType: hit.cancelType === cancelType ? null : cancelType }
+        : hit,
+    );
+    setMoveStats(characterId, moveName, { ...current, hits: nextHits });
+  };
+
+  // この段からSAの指定レベルへキャンセルできるかをON/OFFする（複数選択可。例: SA2と
+  // SA3の両方を選べる）。MoveStats.cancelableSuperArtNamesは全段の和集合として
+  // 自動導出する（2026-10-20ユーザー指定）
+  const toggleHitSuperArtCancel = (moveName: string, hitIndex: number, level: SuperArtLevel) => {
+    const current = moveStats[moveName] ?? EMPTY_STATS;
+    const nextHits = current.hits.map((hit, index) =>
+      index === hitIndex
+        ? {
+            ...hit,
+            cancelableSuperArts: hit.cancelableSuperArts.includes(level)
+              ? hit.cancelableSuperArts.filter((l) => l !== level)
+              : [...hit.cancelableSuperArts, level],
+          }
         : hit,
     );
     setMoveStats(characterId, moveName, {
@@ -393,11 +435,82 @@ function MoveStatsTable({
 
       {moveNames.map((moveName) => {
         const stats = moveStats[moveName] ?? EMPTY_STATS;
+        const move = moveDefinitionByRowName?.get(moveName);
+        // 通常技・コマンド技・ターゲットコンボは技名自体に強度・ボタンが規則的に含まれて
+        // いるため、登録なしで色分けマークを出せる（段ごとに複数表示。2026-10-24/27
+        // ユーザー要望）
+        const nameBadges = parseMoveNameBadges(moveName);
+        const moveStrength = moveStrengthByRowName?.get(moveName);
+        const odComboStrengths = moveStrength === 'OD' ? parseOdComboStrengths(moveName) : null;
 
         return (
           <div key={moveName} style={styles.moveBlock}>
             <div style={styles.moveHeaderRow}>
+              {nameBadges && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  {nameBadges.map((badge, index) => (
+                    <span key={index} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                      {badge.direction && (
+                        <>
+                          <span style={styles.commandArrow}>{badge.direction}</span>
+                          <span style={{ fontSize: 16, color: 'var(--text-primary)', fontWeight: 900 }}>＋</span>
+                        </>
+                      )}
+                      <ButtonIcon button={badge.button} strength={badge.strength} size={28} />
+                    </span>
+                  ))}
+                </span>
+              )}
               <span style={styles.nameCell}>{moveName}</span>
+
+              {move?.requiredPrecedingMoveName && (
+                <span style={styles.precedingMoveHint}>（{move.requiredPrecedingMoveName}の後に）</span>
+              )}
+
+              {move && (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={styles.commandPreviewButton}
+                  disabled={!canEditCommand}
+                  onClick={() => setOpenCommandMoveId((id) => (id === move.id ? null : move.id))}
+                  title="コマンド（この技の強度違いすべてで共通です）"
+                >
+                  {move.command?.kind === 'input' ? (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      {move.command.directions.map((direction, index) => (
+                        <span key={index} style={styles.commandArrow}>{direction}</span>
+                      ))}
+                      {move.command.directions.length > 0 && (
+                        <span style={{ fontSize: 16, fontWeight: 900, color: 'var(--text-primary)' }}>＋</span>
+                      )}
+                      {moveStrength === 'OD' ? (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                          <ButtonIcon
+                            button={move.command.button}
+                            strength={odComboStrengths?.[0]}
+                            size={22}
+                          />
+                          <ButtonIcon
+                            button={move.command.button}
+                            strength={odComboStrengths?.[1]}
+                            size={22}
+                          />
+                        </span>
+                      ) : (
+                        <ButtonIcon
+                          button={move.command.button}
+                          strength={moveStrength ?? move.command.buttonStrength}
+                          size={22}
+                        />
+                      )}
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{formatCommandPreview(move.command)}</span>
+                  )}
+                </button>
+              )}
+
               <label style={styles.multiHitLabel}>
                 <input
                   type="checkbox"
@@ -421,18 +534,46 @@ function MoveStatsTable({
               )}
             </div>
 
+            {move && openCommandMoveId === move.id && (
+              <div style={styles.commandEditorBlock}>
+                <CommandEditor
+                  command={move.command}
+                  onChange={(command) => setMoveDefinitionCommand(characterId, move.id, command)}
+                />
+              </div>
+            )}
+
             {stats.isMultiHit ? (
               <div style={styles.hitsBlock}>
                 {stats.hits.map((hit, index) => (
                   <div key={index} style={styles.hitBlock}>
-                    {cancelTypeOptions.length > 0 && (
-                      <CancelTypeButtons
-                        label={`${index + 1}段目のキャンセルの種類`}
-                        options={cancelTypeOptions}
-                        value={hit.cancelType}
-                        readOnly={readOnly}
-                        onSelect={(cancelType) => setHitCancelType(moveName, index, cancelType)}
-                      />
+                    {(cancelTypeOptions.length > 0 || showSuperArtCancelButtons) && (
+                      <div style={styles.cancelRow}>
+                        <span style={styles.cancelRowLabel}>{index + 1}段目のキャンセル</span>
+                        {cancelTypeOptions.length > 0 && (
+                          <CancelTypeButtons
+                            options={cancelTypeOptions}
+                            value={hit.cancelType}
+                            readOnly={readOnly}
+                            onSelect={(cancelType) => setHitCancelType(moveName, index, cancelType)}
+                          />
+                        )}
+                        {showSuperArtCancelButtons && (
+                          <SuperArtCancelButtons
+                            value={hit.cancelableSuperArts}
+                            readOnly={readOnly}
+                            onToggle={(level) => toggleHitSuperArtCancel(moveName, index, level)}
+                          />
+                        )}
+                        {cancelTypeOptions.length > 0 && (
+                          <CancelTypeButtons
+                            options={CANCEL_TYPE_IMPOSSIBLE}
+                            value={hit.cancelType}
+                            readOnly={readOnly}
+                            onSelect={(cancelType) => setHitCancelType(moveName, index, cancelType)}
+                          />
+                        )}
+                      </div>
                     )}
 
                     <div style={rowGridStyle}>
@@ -474,14 +615,33 @@ function MoveStatsTable({
               </div>
             ) : (
               <div style={styles.hitBlock}>
-                {cancelTypeOptions.length > 0 && (
-                  <CancelTypeButtons
-                    label="キャンセルの種類"
-                    options={cancelTypeOptions}
-                    value={stats.hits[0]?.cancelType ?? null}
-                    readOnly={readOnly}
-                    onSelect={(cancelType) => setHitCancelType(moveName, 0, cancelType)}
-                  />
+                {(cancelTypeOptions.length > 0 || showSuperArtCancelButtons) && (
+                  <div style={styles.cancelRow}>
+                    <span style={styles.cancelRowLabel}>キャンセル</span>
+                    {cancelTypeOptions.length > 0 && (
+                      <CancelTypeButtons
+                        options={cancelTypeOptions}
+                        value={stats.hits[0]?.cancelType ?? null}
+                        readOnly={readOnly}
+                        onSelect={(cancelType) => setHitCancelType(moveName, 0, cancelType)}
+                      />
+                    )}
+                    {showSuperArtCancelButtons && (
+                      <SuperArtCancelButtons
+                        value={stats.hits[0]?.cancelableSuperArts ?? []}
+                        readOnly={readOnly}
+                        onToggle={(level) => toggleHitSuperArtCancel(moveName, 0, level)}
+                      />
+                    )}
+                    {cancelTypeOptions.length > 0 && (
+                      <CancelTypeButtons
+                        options={CANCEL_TYPE_IMPOSSIBLE}
+                        value={stats.hits[0]?.cancelType ?? null}
+                        readOnly={readOnly}
+                        onSelect={(cancelType) => setHitCancelType(moveName, 0, cancelType)}
+                      />
+                    )}
+                  </div>
                 )}
 
                 <div style={rowGridStyle}>
@@ -509,23 +669,23 @@ function MoveStatsTable({
 
 // この段（複数ヒット技は段ごと、単発技は1回）のキャンセルの種類を選ぶ。選択肢は
 // 呼び出し側から渡す（通常技/必殺技で内容が異なるため。2026-08-27ユーザー指定）。
-// もう一度同じボタンを押すと選択解除（他のトグルボタン群と同じ考え方）
+// もう一度同じボタンを押すと選択解除（他のトグルボタン群と同じ考え方）。
+// SAキャンセルのボタン群（SuperArtCancelButtons）と縦に並べると行数が増えて
+// スクロールが多くなるため、呼び出し側で1つの行にまとめて表示する
+// （2026-10-20ユーザー指摘。ラベルは呼び出し側が1つだけ出す）
 function CancelTypeButtons({
-  label,
   options,
   value,
   readOnly,
   onSelect,
 }: {
-  label: string;
   options: CancelType[];
   value: CancelType | null;
   readOnly: boolean;
   onSelect: (cancelType: CancelType) => void;
 }) {
   return (
-    <div style={styles.cancelRow}>
-      <span style={styles.cancelRowLabel}>{label}</span>
+    <>
       {options.map((cancelType) => {
         const active = value === cancelType;
         return (
@@ -546,20 +706,59 @@ function CancelTypeButtons({
           </button>
         );
       })}
-    </div>
+    </>
   );
 }
 
-// damageModifierCalc.tsの計算上、この段の補正欄に書いても無視される補正の種類を
-// 判定する。canBeComboStarter=false（2段目以降）の段では「始動補正」は常に無視される
-// （コンボ全体の1発目にしかなり得ないため）。さらにsharesModifierAcrossHits=true
-// （「段ごとに補正を分けない」＝強Kの2段目等）の非1段目は、標準テーブルの段を進めない
-// （advanceを呼ばない）ため「即時補正」以外（始動補正/コンボ補正/乗算補正）が丸ごと
-// 無視される（damageModifierCalc.tsのsharesTableStepWithPreviousの早期returnを参照）。
-// 「多重にかかってしまわないか」というユーザー懸念への回答＝多重適用にはならず、単に
-// 無視されるだけだが、それはそれで気づきにくいため入力欄側で警告する
-// （2026-08-27ユーザー指定）
-const NON_STARTER_INEFFECTIVE_KEYWORDS = ['始動補正'];
+// この段からSAの各レベル（SA1/SA2/SA3）へキャンセルできるかを個別にON/OFFする
+// （複数選択可。2026-10-20ユーザー指定）。CancelTypeButtonsと同じ行にまとめて表示する
+function SuperArtCancelButtons({
+  value,
+  readOnly,
+  onToggle,
+}: {
+  value: SuperArtLevel[];
+  readOnly: boolean;
+  onToggle: (level: SuperArtLevel) => void;
+}) {
+  return (
+    <>
+      {SUPER_ART_LEVELS.map((level) => {
+        const active = value.includes(level);
+        return (
+          <button
+            key={level}
+            type="button"
+            disabled={readOnly}
+            onClick={() => onToggle(level)}
+            style={{
+              ...styles.cancelPill,
+              borderColor: active ? 'var(--accent)' : 'var(--border)',
+              background: active ? 'var(--accent)' : 'var(--bg-elevated)',
+              color: active ? '#fff' : 'var(--text-secondary)',
+              cursor: readOnly ? 'default' : 'pointer',
+            }}
+          >
+            {level}
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+// damageModifierCalc.tsの計算上、この段の補正欄に書いても無視される補正の種類を判定する。
+// 「始動補正」が効くかどうかは技の何段目かではなく、実際に組んだコンボでその段が最初の
+// ヒットとして選ばれたか（展開後の0番目になるか）で決まり、技データ編集画面側では
+// どの段がそうなり得るかを判定できないため、段番号だけを理由にした警告は出さない
+// （2026-10-20ユーザー指摘：2段目以降が始動技として使われる技がある。以前は「2段目以降は
+// コンボ全体の1発目にしかなり得ない」という誤った前提で警告していた）。
+// 一方、sharesModifierAcrossHits=true（「段ごとに補正を分けない」＝強Kの2段目等、同じ技が
+// 複数回ヒットしているだけの場合）の非1段目は、技の段番号に関わらず標準テーブルの段を
+// 進めない（advanceを呼ばない）ため「即時補正」以外（始動補正/コンボ補正/乗算補正）が
+// 丸ごと無視される（damageModifierCalc.tsのsharesTableStepWithPreviousの早期returnを参照）。
+// こちらは段番号ではなく「このフラグがオンの非1段目かどうか」で確実に判定できるため、
+// 引き続き警告する（2026-08-27ユーザー指定）
 const SHARED_NON_FIRST_HIT_INEFFECTIVE_KEYWORDS = ['始動補正', 'コンボ補正', '乗算補正'];
 
 function HitFields({
@@ -586,24 +785,12 @@ function HitFields({
   // 2つへ分けて保存する（下記dGaugeGainDraft参照）
   onChangeDGaugeGainWithRush?: (rawValue: string) => void;
 }) {
-  const canBeComboStarter = hitIndex === 0;
-  const isSharedNonFirstHit = sharesModifierAcrossHits && !canBeComboStarter;
-  const ineffectiveKeywords = canBeComboStarter
-    ? []
-    : isSharedNonFirstHit
-      ? SHARED_NON_FIRST_HIT_INEFFECTIVE_KEYWORDS
-      : NON_STARTER_INEFFECTIVE_KEYWORDS;
+  const isSharedNonFirstHit = sharesModifierAcrossHits && hitIndex > 0;
+  const ineffectiveKeywords = isSharedNonFirstHit ? SHARED_NON_FIRST_HIT_INEFFECTIVE_KEYWORDS : [];
   const hasIneffectiveModifier = ineffectiveKeywords.some((keyword) => hit.modifier.includes(keyword));
-  const modifierPlaceholder = canBeComboStarter
-    ? '始動補正20%＋コンボ補正20% など'
-    : isSharedNonFirstHit
-      ? '即時補正10% など'
-      : 'コンボ補正20% など';
   const modifierWarningTitle = !hasIneffectiveModifier
     ? undefined
-    : isSharedNonFirstHit
-      ? '「段ごとに補正を分けない」がオンのため、この段では「即時補正」以外（始動補正・コンボ補正・乗算補正）は計算に反映されません（1段目の補正だけがコンボ全体の計算に使われます）'
-      : 'この段はコンボ全体の1発目にはなり得ないため、「始動補正」を書いても計算には反映されません（1段目の欄でだけ意味を持ちます）';
+    : '「段ごとに補正を分けない」がオンのため、この段では「即時補正」以外（始動補正・コンボ補正・乗算補正）は計算に反映されません（1段目の補正だけがコンボ全体の計算に使われます）';
   // cancelTypeのような文字列/オブジェクト項目を誤ってinputのvalueへ渡さないよう、数値項目だけに絞った型にする
   type NumericHitField = Extract<
     keyof MoveHitStats,
@@ -649,7 +836,6 @@ function HitFields({
           ...styles.modInput,
           ...(hasIneffectiveModifier ? styles.modInputWarning : null),
         }}
-        placeholder={modifierPlaceholder}
         title={modifierWarningTitle}
         value={hit.modifier}
         readOnly={readOnly}
@@ -755,7 +941,6 @@ const styles: Record<string, CSSProperties> = {
   moveHeaderRow: {
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 8,
   },
   nameCell: {
@@ -774,6 +959,40 @@ const styles: Record<string, CSSProperties> = {
     fontSize: 11,
     color: 'var(--text-muted)',
     whiteSpace: 'nowrap',
+  },
+  // 「特定の技の後でないと出せない」技（requiredPrecedingMoveName）の技名横に出す注記
+  // （例:「追撃（大義の巨腕の後に）」。技名（nameCell）より目立ってはいけないため、
+  // 同じ見た目にする（2026-10-29ユーザー指摘：必殺技の名称と同等かそれ以下であるべき）
+  precedingMoveHint: {
+    flex: '0 0 auto',
+    fontSize: 12,
+    fontWeight: 700,
+    color: 'var(--text-secondary)',
+    whiteSpace: 'nowrap',
+  },
+  commandPreviewButton: {
+    flex: '0 0 auto',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 4,
+    fontSize: 11,
+    padding: '2px 8px',
+    letterSpacing: 1,
+    whiteSpace: 'nowrap',
+  },
+  // 技名横の方向矢印。主張が弱いという指摘を受け、太字・大きめ・明るい色にする
+  // （2026-10-27ユーザー指摘）
+  commandArrow: {
+    fontSize: 22,
+    fontWeight: 900,
+    color: 'var(--text-primary)',
+    lineHeight: 1,
+  },
+  commandEditorBlock: {
+    padding: '6px 8px',
+    marginBottom: 4,
+    borderRadius: 6,
+    background: 'var(--bg-elevated)',
   },
   cancelRow: {
     display: 'flex',
@@ -852,15 +1071,18 @@ const styles: Record<string, CSSProperties> = {
     padding: '4px 10px',
   },
   numHeaderCell: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: 800,
     color: 'var(--text-secondary)',
     textAlign: 'center',
   },
+  // 補正列だけ見出しの文字色を変えて、キャンセル行を挟んでも列の位置が分かりやすいように
+  // する（2026-10-20ユーザー指摘：グリッド状になっていないため補正列と気づきにくい。
+  // 見出し自体は背景色ではなく文字色だけ変える）
   modHeaderCell: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: 800,
-    color: 'var(--text-secondary)',
+    color: 'var(--accent-teal-text)',
     textAlign: 'left',
   },
   modInput: {
@@ -868,6 +1090,7 @@ const styles: Record<string, CSSProperties> = {
     boxSizing: 'border-box',
     fontSize: 12,
     padding: '5px 6px',
+    background: 'var(--accent-teal-bg)',
   },
   // 1段目以外の欄に「始動補正」を書いても計算に反映されないことを視覚的に警告する
   // （2026-08-27ユーザー指定）
