@@ -23,6 +23,7 @@ import { NORMAL_MOVE_NAMES, SYSTEM_MOVE_NAMES } from '../../data/commonMoves';
 import { canConfigureMoveDefinitionsLocally } from '../../utils/localEditAccess';
 import AccordionSection from '../AccordionSection';
 import { PencilIcon } from '../icons/PencilIcon';
+import { CommandEditor } from './CommandEditor';
 
 type SectionKey = 'normal' | 'special' | 'superArt' | 'system';
 
@@ -290,6 +291,9 @@ function CharacterMoveGroupBody({
 }
 
 const SPECIAL_MOVE_STRENGTHS: MoveStrength[] = ['弱', '中', '強', 'OD'];
+// コマンド表示のアイコン色選択専用。ODは単色アイコンでは意味が伝わらず、ButtonIcon側でも
+// 「指定なし」と同じモノクロ扱いになるため選択肢に出さない（2026-11-01ユーザー指摘）
+const ICON_COLOR_STRENGTHS: MoveStrength[] = ['弱', '中', '強'];
 
 /**
  * strengthModeに応じて、「強度選択」欄に並べる選択肢（表示ラベルと技名に埋め込む接頭辞）を返す。
@@ -409,6 +413,10 @@ function SpecialMoveGroupBody({
   const setMoveDefinitionExcludesPrecedingMoveFromDamage = useAppStore(
     (state) => state.setMoveDefinitionExcludesPrecedingMoveFromDamage,
   );
+  const setMoveDefinitionSpecialVariantButtonStrength = useAppStore(
+    (state) => state.setMoveDefinitionSpecialVariantButtonStrength,
+  );
+  const setMoveDefinitionCommand = useAppStore((state) => state.setMoveDefinitionCommand);
   const setMoveDefinitionFinishesComboOnSelect = useAppStore(
     (state) => state.setMoveDefinitionFinishesComboOnSelect,
   );
@@ -609,6 +617,16 @@ function SpecialMoveGroupBody({
                 style={styles.addInput}
                 value={pickingMove.name}
                 onChange={(event) => renameMoveDefinition(characterId, pickingMove.id, event.target.value)}
+              />
+            </fieldset>
+          )}
+
+          {canConfigureMoveDefinitionsLocally() && (
+            <fieldset style={styles.fieldset}>
+              <legend style={styles.legend}>コマンド（「コマンド表示」機能用・準備中）</legend>
+              <CommandEditor
+                command={pickingMove.command}
+                onChange={(command) => setMoveDefinitionCommand(characterId, pickingMove.id, command)}
               />
             </fieldset>
           )}
@@ -845,6 +863,20 @@ function SpecialMoveGroupBody({
                         setMoveDefinitionSpecialVariantsForStrength(characterId, pickingMove.id, strength, next)
                       }
                       canManage={canConfigureMoveDefinitionsLocally()}
+                      buttonStrengthOverrides={
+                        strength === 'OD' ? pickingMove.specialVariantButtonStrengths : undefined
+                      }
+                      onButtonStrengthOverrideChange={
+                        strength === 'OD'
+                          ? (variant, buttonStrength) =>
+                              setMoveDefinitionSpecialVariantButtonStrength(
+                                characterId,
+                                pickingMove.id,
+                                variant,
+                                buttonStrength,
+                              )
+                          : undefined
+                      }
                     />
                   );
                 })()}
@@ -909,6 +941,8 @@ function SpecialVariantRegistration({
   onSelectVariant,
   onOptionsChange,
   canManage = true,
+  buttonStrengthOverrides,
+  onButtonStrengthOverrideChange,
 }: {
   options: string[];
   activeVariant: string | null;
@@ -917,6 +951,11 @@ function SpecialVariantRegistration({
   // falseの間、既存の選択肢（ピル）はそのまま選べるが、新規登録欄と削除ボタンは隠す。
   // 「登録済みの前提でコンボを組むだけ」の公開Web向け（2026-09-28ユーザー要望）
   canManage?: boolean;
+  // 選択肢ごとのコマンド表示アイコン色上書き（主にOD強度の選択肢向け。技データ画面で
+  // ODなのに選択肢ごとに実際のボタン強度が決まっている技を、別技に分けずアイコンだけ
+  // 正しい色にしたい場合に使う。未指定なら上書きUI自体を出さない＝2026-10-29ユーザー要望）
+  buttonStrengthOverrides?: Partial<Record<string, MoveStrength>>;
+  onButtonStrengthOverrideChange?: (variant: string, buttonStrength: MoveStrength | undefined) => void;
 }) {
   const [draftVariant, setDraftVariant] = useState('');
 
@@ -935,23 +974,43 @@ function SpecialVariantRegistration({
   return (
     <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
       {options.length > 0 && (
-        <div style={styles.buttonRow}>
+        <div style={{ display: 'grid', gap: 6 }}>
           {options.map((variant) => (
-            <div key={variant} style={styles.managedPillWrapper}>
-              <MovePill
-                label={variant}
-                active={activeVariant === variant}
-                onClick={() => onSelectVariant(variant)}
-              />
-              {canManage && (
-                <button
-                  type="button"
-                  title="この選択肢を削除"
-                  style={styles.removeButton}
-                  onClick={() => handleRemove(variant)}
-                >
-                  ×
-                </button>
+            <div key={variant} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <div style={styles.managedPillWrapper}>
+                <MovePill
+                  label={variant}
+                  active={activeVariant === variant}
+                  onClick={() => onSelectVariant(variant)}
+                />
+                {canManage && (
+                  <button
+                    type="button"
+                    title="この選択肢を削除"
+                    style={styles.removeButton}
+                    onClick={() => handleRemove(variant)}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              {canManage && onButtonStrengthOverrideChange && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>アイコン色:</span>
+                  <MovePill
+                    label="指定なし"
+                    active={!buttonStrengthOverrides?.[variant]}
+                    onClick={() => onButtonStrengthOverrideChange(variant, undefined)}
+                  />
+                  {ICON_COLOR_STRENGTHS.map((strength) => (
+                    <MovePill
+                      key={strength}
+                      label={strength}
+                      active={buttonStrengthOverrides?.[variant] === strength}
+                      onClick={() => onButtonStrengthOverrideChange(variant, strength)}
+                    />
+                  ))}
+                </span>
               )}
             </div>
           ))}

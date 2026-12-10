@@ -3,15 +3,18 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { User } from '@supabase/supabase-js';
-import { CANCEL_TYPES, OKIZEME_POSITIONS, SUPER_ART_LEVELS } from './types';
+import { CANCEL_TYPES, COMMAND_BUTTONS, COMMAND_DIRECTIONS, OKIZEME_POSITIONS, SUPER_ART_LEVELS } from './types';
 import type {
   CancelType,
   Character,
   SuperArtLevel,
   ComboBranchStats,
   ComboTree,
+  CommandButton,
+  CommandDirection,
   FinishingMoveOption,
   MoveCategory,
+  MoveCommand,
   MoveDefinition,
   MoveHitStats,
   MoveNode,
@@ -332,6 +335,30 @@ function normalizeOkizemeTree(tree: Partial<OkizemeTree>): OkizemeTree | null {
   };
 }
 
+function normalizeMoveCommand(value: unknown): MoveCommand | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const command = value as Partial<MoveCommand> & { kind?: unknown };
+
+  if (command.kind === 'automatic') return { kind: 'automatic' };
+
+  if (command.kind !== 'input') return undefined;
+
+  const directions = Array.isArray(command.directions)
+    ? command.directions.filter((d): d is CommandDirection => COMMAND_DIRECTIONS.includes(d as CommandDirection))
+    : [];
+  const button = COMMAND_BUTTONS.includes(command.button as CommandButton)
+    ? (command.button as CommandButton)
+    : null;
+  const buttonStrength = VALID_MOVE_STRENGTHS.includes(command.buttonStrength as MoveStrength)
+    ? (command.buttonStrength as MoveStrength)
+    : undefined;
+
+  // directionsは0個でもよい（ボタンのみで発動する技）。kind==='input'自体が「未登録」との
+  // 区別になっているため、ここでは0個を理由に弾かない
+  if (!button) return undefined;
+  return { kind: 'input', directions, button, buttonStrength };
+}
+
 function normalizeMoveDefinition(move: Partial<MoveDefinition>): MoveDefinition | null {
   if (typeof move.name !== 'string' || !move.name) return null;
 
@@ -353,6 +380,17 @@ function normalizeMoveDefinition(move: Partial<MoveDefinition>): MoveDefinition 
     }
   }
 
+  const specialVariantButtonStrengths: Partial<Record<string, MoveStrength>> = {};
+  if (move.specialVariantButtonStrengths && typeof move.specialVariantButtonStrengths === 'object') {
+    for (const [variant, strength] of Object.entries(
+      move.specialVariantButtonStrengths as Record<string, unknown>,
+    )) {
+      if (typeof variant === 'string' && VALID_MOVE_STRENGTHS.includes(strength as MoveStrength)) {
+        specialVariantButtonStrengths[variant] = strength as MoveStrength;
+      }
+    }
+  }
+
   return {
     id: typeof move.id === 'string' && move.id ? move.id : makeId(),
     name: move.name,
@@ -362,6 +400,8 @@ function normalizeMoveDefinition(move: Partial<MoveDefinition>): MoveDefinition 
     specialVariantOptions: specialVariantOptions.length > 0 ? specialVariantOptions : undefined,
     specialVariantsByStrength:
       Object.keys(specialVariantsByStrength).length > 0 ? specialVariantsByStrength : undefined,
+    specialVariantButtonStrengths:
+      Object.keys(specialVariantButtonStrengths).length > 0 ? specialVariantButtonStrengths : undefined,
     finishesComboOnSelect: move.finishesComboOnSelect === true ? true : undefined,
     // 旧hasFlatVariants: trueで保存された下書きも、そのまま'level'として引き継ぐ
     strengthMode: VALID_SPECIAL_MOVE_STRENGTH_MODES.includes(
@@ -380,6 +420,7 @@ function normalizeMoveDefinition(move: Partial<MoveDefinition>): MoveDefinition 
       ? (move.requiredPrecedingMoveStrength as MoveStrength)
       : undefined,
     excludesPrecedingMoveFromDamage: move.excludesPrecedingMoveFromDamage === true ? true : undefined,
+    command: normalizeMoveCommand(move.command),
   };
 }
 
@@ -688,6 +729,13 @@ export type AppState = {
   theme: 'dark' | 'light';
   toggleTheme: () => void;
 
+  // コンボ木のノード表示（技名 ⇔ コマンド表記）。アプリ全体で1つの切替ボタンのため、
+  // 特定の木・キャラに紐付かないグローバルな表示設定として持つ（themeと同じ考え方で
+  // 永続化する。2026-10-31ユーザー要望：専門用語の多い技名ではなく、矢印＋ボタンの
+  // コマンドだけでコンボを読めるようにしたい）
+  commandDisplayMode: boolean;
+  toggleCommandDisplayMode: () => void;
+
   // パッチノートモーダル
   isPatchNotesModalOpen: boolean;
   selectedPatchNoteDate: string | null;
@@ -769,6 +817,17 @@ export type AppState = {
     options: string[],
   ) => void;
   /**
+   * specialVariantsByStrengthの選択肢1つぶんの、コマンド表示アイコン色の上書きを編集する。
+   * undefinedで上書きなし（従来通りの強度の色）に戻す
+   * （types.tsのMoveDefinition.specialVariantButtonStrengths参照）
+   */
+  setMoveDefinitionSpecialVariantButtonStrength: (
+    characterId: string,
+    moveId: string,
+    variant: string,
+    buttonStrength: MoveStrength | undefined,
+  ) => void;
+  /**
    * SAが「常にコンボの締めで使う技」かどうかを編集する。trueなら特殊性能選択時に
    * ノード名へ焼き込まず、末端ノードのbranchStats側で選ばせる方式になる
    */
@@ -822,6 +881,15 @@ export type AppState = {
     characterId: string,
     moveId: string,
     excludesPrecedingMoveFromDamage: boolean,
+  ) => void;
+  /**
+   * 必殺技のコマンド（レバー入力の方向シーケンス＋ボタン種別）を編集する。「コマンド表示」
+   * 機能（専門用語なしで矢印＋色付きボタンでコンボを見せる）用。undefinedでコマンド未設定に戻す
+   */
+  setMoveDefinitionCommand: (
+    characterId: string,
+    moveId: string,
+    command: MoveCommand | undefined,
   ) => void;
 
   // コンボ木（1キャラにつき複数持てる。始動技ごとに1本）
@@ -1194,6 +1262,12 @@ export const useAppStore = create<AppState>()(
         }));
       },
 
+      commandDisplayMode: false,
+
+      toggleCommandDisplayMode: () => {
+        set((state) => ({ commandDisplayMode: !state.commandDisplayMode }));
+      },
+
       isPatchNotesModalOpen: false,
       selectedPatchNoteDate: null,
 
@@ -1501,6 +1575,22 @@ export const useAppStore = create<AppState>()(
         }));
       },
 
+      setMoveDefinitionCommand: (characterId, moveId, command) => {
+        set((state) => ({
+          characters: state.characters.map((character) =>
+            character.id === characterId
+              ? {
+                  ...character,
+                  moveList: character.moveList.map((move) =>
+                    move.id === moveId ? { ...move, command } : move,
+                  ),
+                  updatedAt: new Date().toISOString(),
+                }
+              : character,
+          ),
+        }));
+      },
+
       setMoveDefinitionSpecialVariantOptions: (characterId, moveId, options) => {
         set((state) => ({
           characters: state.characters.map((character) =>
@@ -1539,6 +1629,35 @@ export const useAppStore = create<AppState>()(
                       ...move,
                       specialVariantsByStrength:
                         Object.keys(nextByStrength).length > 0 ? nextByStrength : undefined,
+                    };
+                  }),
+                  updatedAt: new Date().toISOString(),
+                }
+              : character,
+          ),
+        }));
+      },
+
+      setMoveDefinitionSpecialVariantButtonStrength: (characterId, moveId, variant, buttonStrength) => {
+        set((state) => ({
+          characters: state.characters.map((character) =>
+            character.id === characterId
+              ? {
+                  ...character,
+                  moveList: character.moveList.map((move) => {
+                    if (move.id !== moveId) return move;
+
+                    const nextOverrides = { ...move.specialVariantButtonStrengths };
+                    if (buttonStrength) {
+                      nextOverrides[variant] = buttonStrength;
+                    } else {
+                      delete nextOverrides[variant];
+                    }
+
+                    return {
+                      ...move,
+                      specialVariantButtonStrengths:
+                        Object.keys(nextOverrides).length > 0 ? nextOverrides : undefined,
                     };
                   }),
                   updatedAt: new Date().toISOString(),
@@ -2955,6 +3074,7 @@ export const useAppStore = create<AppState>()(
 
       partialize: (state) => ({
         theme: state.theme,
+        commandDisplayMode: state.commandDisplayMode,
         isGuest: state.isGuest,
         // チュートリアル用キャラクターは編集内容を保存しない（アプリを開くたびに
         // 必ず新品の状態に戻したいため）。永続化対象からは常に除外する

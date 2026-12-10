@@ -22,6 +22,7 @@ import { resolveBorderColorKind, NODE_LINE_COLOR_VAR } from '../utils/nodeVisual
 import { findNodeInComboTrees } from '../utils/comboTreeSearch';
 import { startNodeDrag } from '../utils/nodeDragController';
 import { nodeWidthFor, GROUP_PILL_WIDTH } from '../utils/nodeSizing';
+import { buildMoveCommandLookup, resolveCommandIconDisplay, type ResolvedMoveRow } from '../utils/moveCommandDisplay';
 import { resolveDisplayLabel } from '../utils/textDisplay';
 import { parseStarterMoveOptionsText, serializeStarterMoveOptions } from '../utils/starterMoveOptions';
 import { TUTORIAL_CHARACTER_ID } from '../data/tutorialCharacter';
@@ -91,9 +92,19 @@ function shiftPositions(
 // computeTreeLayoutへ渡すノードごとの幅の上書き。特殊記入があるノードや
 // グループピル（pillIds）は広めの値を返すため、木のレイアウト計算と実際の
 // 見た目（MoveNodeCircle/GroupPillNode）がズレないようにする
-function collectNodeWidths(node: MoveNode, widths: Record<string, number>, pillIds?: Set<string>): void {
-  widths[node.id] = pillIds?.has(node.id) ? GROUP_PILL_WIDTH : nodeWidthFor(node);
-  node.children.forEach((child) => collectNodeWidths(child, widths, pillIds));
+// commandLookupを渡すと（＝コマンド表示モード中）、MoveNodeCircle.tsxが実際に表示する
+// アイコンと同じ内容から幅を見積もる。技名ベースの計算のままレイアウトしてしまうと、
+// 実際の描画（アイコンの折り返し）とズレてノードが縦に伸びてしまう
+// （2026-11-01ユーザー指摘：コマンド表示時にノードサイズが変わらず縦に伸びている）
+function collectNodeWidths(
+  node: MoveNode,
+  widths: Record<string, number>,
+  pillIds?: Set<string>,
+  commandLookup?: Map<string, ResolvedMoveRow> | null,
+): void {
+  const commandIcon = commandLookup ? resolveCommandIconDisplay(node.moveName, commandLookup) : null;
+  widths[node.id] = pillIds?.has(node.id) ? GROUP_PILL_WIDTH : nodeWidthFor(node, commandIcon);
+  node.children.forEach((child) => collectNodeWidths(child, widths, pillIds, commandLookup));
 }
 
 export function ComboTreePage() {
@@ -136,6 +147,8 @@ export function ComboTreePage() {
   const cancelGroupMode = useAppStore((state) => state.cancelGroupMode);
   const cancelMatchMode = useAppStore((state) => state.cancelMatchMode);
   const cancelReplaceSelection = useAppStore((state) => state.cancelReplaceSelection);
+  const commandDisplayMode = useAppStore((state) => state.commandDisplayMode);
+  const toggleCommandDisplayMode = useAppStore((state) => state.toggleCommandDisplayMode);
 
   const character = useMemo(
     () => characters.find((item) => item.id === selectedCharacterId) ?? null,
@@ -143,6 +156,14 @@ export function ComboTreePage() {
   );
 
   const trees = useMemo(() => character?.comboTrees ?? [], [character]);
+
+  // コマンド表示モード中だけ、木のレイアウト計算（nodeWidthFor）にも実際に表示される
+  // アイコン内容を渡せるよう、ここで1回だけ技名→コマンドの対応表を作る
+  // （MoveNodeCircle.tsx側も同じ内容を自前で解決して描画する。2026-10-31ユーザー要望）
+  const commandLookup = useMemo(
+    () => (commandDisplayMode && character ? buildMoveCommandLookup(character.moveList) : null),
+    [commandDisplayMode, character],
+  );
 
   // チュートリアル用キャラクターだけ、ゲストモードでも編集できるようにする例外
   // （それ以外のキャラはゲスト＝閲覧専用のまま。詳細はTUTORIAL_CHARACTER_ID参照）
@@ -564,7 +585,7 @@ export function ComboTreePage() {
       groupView.expandedGroupStartMetaById.forEach((meta, id) => expandedGroupStartMetaById.set(id, meta));
 
       const nodeWidths: Record<string, number> = {};
-      collectNodeWidths(viewRoot, nodeWidths, new Set(groupView.pillMetaById.keys()));
+      collectNodeWidths(viewRoot, nodeWidths, new Set(groupView.pillMetaById.keys()), commandLookup);
       const layout = computeTreeLayout(viewRoot, collapsedSet, nodeHeights, TREE_LAYOUT_CONFIG, nodeWidths);
 
       const columns: TaggedColumn[] = [];
@@ -608,7 +629,7 @@ export function ComboTreePage() {
       expandedGroupStartMetaById,
       columns: blocks.flatMap((block) => block.columns),
     };
-  }, [trees, collapsedSet, nodeHeights, groupNameById, expandedGroupSet]);
+  }, [trees, collapsedSet, nodeHeights, groupNameById, expandedGroupSet, commandLookup]);
 
   // ── グループ表示モード: 名前付きグループの全出現箇所を、木を横断して集めて
   // 1出現=1本道として並べる（実データには手を入れない。詳細は groupOccurrences.ts 参照）
@@ -672,7 +693,7 @@ export function ComboTreePage() {
         };
 
         const nodeWidths: Record<string, number> = {};
-        collectNodeWidths(viewRoot, nodeWidths);
+        collectNodeWidths(viewRoot, nodeWidths, undefined, commandLookup);
         const layout = computeTreeLayout(viewRoot, collapsedSet, nodeHeights, TREE_LAYOUT_CONFIG, nodeWidths);
 
         const columns: TaggedColumn[] = [];
@@ -717,7 +738,7 @@ export function ComboTreePage() {
     const layout: TreeLayout = { positions, dropZones, width: maxWidth, height: totalHeight };
 
     return { blocks, layout, parentOf, columns: blocks.flatMap((block) => block.columns) };
-  }, [groupOccurrences, groupPurposeById, collapsedSet, nodeHeights]);
+  }, [groupOccurrences, groupPurposeById, collapsedSet, nodeHeights, commandLookup]);
 
   const activeForest = treeViewMode === 'group' ? groupForest : forest;
 
@@ -773,6 +794,7 @@ export function ComboTreePage() {
                 active={treeViewMode === 'list'}
                 onClick={() => handleTreeViewModeChange('list')}
               />
+              <CommandDisplayModeToggle active={commandDisplayMode} onToggle={toggleCommandDisplayMode} />
               <DrawerToggleButton isOpen={isDrawerOpen} onToggle={() => setIsDrawerOpen((open) => !open)} />
             </div>
           }
@@ -815,6 +837,7 @@ export function ComboTreePage() {
               active={treeViewMode === 'list'}
               onClick={() => handleTreeViewModeChange('list')}
             />
+            <CommandDisplayModeToggle active={commandDisplayMode} onToggle={toggleCommandDisplayMode} />
 
             <button
               type="button"
@@ -1699,6 +1722,41 @@ function ReorderButton({
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
         {direction === 'up' ? <polyline points="18,15 12,9 6,15" /> : <polyline points="6,9 12,15 18,9" />}
       </svg>
+    </button>
+  );
+}
+
+// ────────────────────────────────────────────────────────────
+// コンボ木のノード表示（技名 ⇔ コマンド表記）切替ボタン。アプリ全体で1つの設定
+// （store.commandDisplayMode）を切り替えるだけで、各ノード側（MoveNodeCircle）が
+// 自分で技名からコマンドを解決する（2026-10-31ユーザー要望：専門用語の多い技名
+// ではなく、矢印＋色付きボタンのコマンド表記だけでコンボを読めるようにしたい）。
+// 一時的に「⋯」メニューへまとめていたが、チュートリアルほど使用頻度の低い機能では
+// ないという指摘を受け、常時表示のボタンに戻した（整理は改めて行う。
+// 2026-11-05ユーザー指摘）
+// ────────────────────────────────────────────────────────────
+
+function CommandDisplayModeToggle({ active, onToggle }: { active: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      className={active ? 'btn-primary' : 'btn-ghost'}
+      title="技名 / コマンド表記の切り替え（コマンド未登録の技は技名のまま表示されます）"
+      style={{
+        height: 28,
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 5,
+        borderRadius: 9,
+        padding: '0 9px',
+        fontSize: 11,
+        fontWeight: 900,
+        cursor: 'pointer',
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {active ? '🎮 コマンド表記' : '🔤 技名表記'}
     </button>
   );
 }

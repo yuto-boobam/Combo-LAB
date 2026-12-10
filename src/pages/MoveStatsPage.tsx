@@ -27,21 +27,29 @@ import type { CSSProperties, WheelEvent } from 'react';
 import { useAppStore, useVisibleCharacters } from '../store';
 import Header from '../components/Header';
 import AccordionSection from '../components/AccordionSection';
-import type { CancelType, MoveHitStats, MoveStats, MoveStrength, SuperArtLevel } from '../types';
+import type { CancelType, MoveCommand, MoveDefinition, MoveHitStats, MoveStats, MoveStrength, SuperArtLevel } from '../types';
 import { SUPER_ART_LEVELS } from '../types';
 import { NORMAL_MOVE_NAMES, SYSTEM_MOVE_NAMES } from '../data/commonMoves';
-import { canEditMoveStatsLocally } from '../utils/localEditAccess';
+import { canEditMoveStatsLocally, canConfigureMoveDefinitionsLocally } from '../utils/localEditAccess';
 import { deriveCancelableSuperArtNames } from '../utils/cancelType';
-import { getSpecialVariantOptions } from '../utils/specialVariant';
-import { calculateOdLevelConstraintForVariant } from '../utils/comboGaugeCalc';
-
-const SPECIAL_MOVE_STRENGTHS: MoveStrength[] = ['弱', '中', '強', 'OD'];
+import { CommandEditor } from '../components/combo/CommandEditor';
+import { ButtonIcon } from '../components/icons/ButtonIcon';
+import { parseMoveNameBadges } from '../utils/parseNormalMoveName';
+import { buildSpecialMoveRows, parseOdComboStrengths } from '../utils/moveCommandDisplay';
 
 // number欄にフォーカスしたままマウスホイールを回すと、ブラウザの既定動作で値が
 // 意図せず増減してしまう（技データを見ながらスクロールしている時の誤操作事故になりやすい）
 // ため、フォーカスを外してホイール操作を無効化する（2026-09-29ユーザー指摘）
 function blurOnWheel(event: WheelEvent<HTMLInputElement>) {
   event.currentTarget.blur();
+}
+
+// 技名の右に出す「コマンド入力」欄の、折りたたんだ状態での短い表示文字列
+function formatCommandPreview(command: MoveCommand | undefined): string {
+  if (!command) return '未登録';
+  if (command.kind === 'automatic') return '自動派生';
+  const directions = command.directions.length > 0 ? command.directions.join('') : '（方向なし）';
+  return `${directions}+${command.button}`;
 }
 
 // 「キャンセルの種類」ボタンは通常技・必殺技で共通（2026-10-20ユーザー指定で統一。
@@ -120,26 +128,24 @@ export function MoveStatsPage() {
   // strengthMode==='none'（強度が存在しない技）は`${技名}`の1行だけ、'normalOd'
   // （強度が無印とODの2つだけの技）は`${技名}`/`OD${技名}`の2行だけを用意する
   // （どちらも特殊性能の選択肢は持たない簡易モード。MoveNamePicker.tsx参照）
-  const specialMoveNames = specialMoves.flatMap((move) => {
-    if (move.strengthMode === 'level') {
-      const options = move.specialVariantOptions ?? [];
-      return options.flatMap((variant) => {
-        const constraint = calculateOdLevelConstraintForVariant(variant, move);
-        const rows: string[] = [];
-        if (constraint !== 'odOnly') rows.push(`${move.name}(${variant})`);
-        if (constraint === 'either' || constraint === 'odOnly') rows.push(`${move.name}(OD${variant})`);
-        return rows;
-      });
-    }
-    if (move.strengthMode === 'none') return [move.name];
-    if (move.strengthMode === 'normalOd') return [move.name, `OD${move.name}`];
-    return SPECIAL_MOVE_STRENGTHS.flatMap((strength) => {
-      const options = move.hasSpecialVariant ? getSpecialVariantOptions(move, strength) : [];
-      return options.length > 0
-        ? options.map((variant) => `${strength}${move.name}(${variant})`)
-        : [`${strength}${move.name}`];
-    });
-  });
+  // 技データ画面の「コマンド入力」欄（技名→コマンド入力の欄に表示するCommandEditor）は、
+  // 強度ごとに複数行へ展開された後も元のMoveDefinition（コマンドは強度に関わらず共通）を
+  // 編集できるよう、行名→MoveDefinitionの対応を名前生成と同時に作る
+  // （2026-10-24ユーザー要望：技名の右にコマンド入力を表示したい）
+  // 各行の強度（弱/中/強/OD）もあわせて持つ：コマンド入力欄のアイコンを強度に応じて
+  // 色分けし、ODは「任意のボタン2つ」を表すため丸アイコンを2つ並べて表示するのに使う
+  // （2026-10-28ユーザー要望）。strengthMode==='level'（イングリッドのビーム等）・
+  // 'none'（強度の無い技）は強度の概念が無いため付けない。'normalOd'（無印/ODの2択のみ）は
+  // OD側の行にだけ付ける（無印側は弱中強のどれか判別できないため）
+  const specialMoveNamePairs = buildSpecialMoveRows(specialMoves);
+  const specialMoveNames = specialMoveNamePairs.map((pair) => pair.name);
+  const moveDefinitionByRowName = new Map<string, MoveDefinition>([
+    ...uniqueMoves.map((move): [string, MoveDefinition] => [move.name, move]),
+    ...specialMoveNamePairs.map((pair): [string, MoveDefinition] => [pair.name, pair.move]),
+  ]);
+  const moveStrengthByRowName = new Map<string, MoveStrength | undefined>(
+    specialMoveNamePairs.map((pair) => [pair.name, pair.strength]),
+  );
   const superArtMoveNames = superArtMoves.flatMap((move) =>
     move.hasSpecialVariant && move.specialVariantOptions && move.specialVariantOptions.length > 0
       ? move.specialVariantOptions.map((variant) => `${move.name}(${variant})`)
@@ -179,6 +185,8 @@ export function MoveStatsPage() {
               readOnly={readOnly}
               cancelTypeOptions={CANCEL_TYPE_OPTIONS}
               showSuperArtCancelButtons
+              moveDefinitionByRowName={moveDefinitionByRowName}
+              moveStrengthByRowName={moveStrengthByRowName}
             />
           </AccordionSection>
 
@@ -197,6 +205,8 @@ export function MoveStatsPage() {
                 readOnly={readOnly}
                 cancelTypeOptions={CANCEL_TYPE_OPTIONS}
                 showSuperArtCancelButtons
+                moveDefinitionByRowName={moveDefinitionByRowName}
+                moveStrengthByRowName={moveStrengthByRowName}
               />
             ) : (
               <p style={styles.emptyHint}>
@@ -255,6 +265,8 @@ function MoveStatsTable({
   saGaugeColumnLabel = 'SAゲージ回収',
   cancelTypeOptions = [],
   showSuperArtCancelButtons = false,
+  moveDefinitionByRowName,
+  moveStrengthByRowName,
 }: {
   characterId: string;
   moveNames: string[];
@@ -278,8 +290,18 @@ function MoveStatsTable({
   // SA1/SA2/SA3への個別キャンセル可否ボタンを出すか。SA自身からSAへのキャンセルは
   // 無いため、normal/specialセクションだけtrueで渡す（2026-10-20ユーザー指定）
   showSuperArtCancelButtons?: boolean;
+  // 行名→MoveDefinitionの対応。渡された技（特殊技・必殺技のみ。通常技や共通システムは
+  // MoveDefinitionを持たないため対象外）だけ、技名の右に「コマンド入力」を出す
+  // （2026-10-24ユーザー要望：技名→コマンド入力→複数ヒット、の順に並べたい）
+  moveDefinitionByRowName?: Map<string, MoveDefinition>;
+  // 行名→強度（弱/中/強/OD）の対応。必殺技のコマンド入力欄アイコンの色分け・OD時の
+  // 2連アイコン表示に使う（技名自体に強度が含まれない行は未設定のまま。2026-10-28ユーザー要望）
+  moveStrengthByRowName?: Map<string, MoveStrength | undefined>;
 }) {
   const setMoveStats = useAppStore((state) => state.setMoveStats);
+  const setMoveDefinitionCommand = useAppStore((state) => state.setMoveDefinitionCommand);
+  const [openCommandMoveId, setOpenCommandMoveId] = useState<string | null>(null);
+  const canEditCommand = canConfigureMoveDefinitionsLocally();
 
   const toggleMultiHit = (moveName: string) => {
     const current = moveStats[moveName] ?? EMPTY_STATS;
@@ -413,11 +435,82 @@ function MoveStatsTable({
 
       {moveNames.map((moveName) => {
         const stats = moveStats[moveName] ?? EMPTY_STATS;
+        const move = moveDefinitionByRowName?.get(moveName);
+        // 通常技・コマンド技・ターゲットコンボは技名自体に強度・ボタンが規則的に含まれて
+        // いるため、登録なしで色分けマークを出せる（段ごとに複数表示。2026-10-24/27
+        // ユーザー要望）
+        const nameBadges = parseMoveNameBadges(moveName);
+        const moveStrength = moveStrengthByRowName?.get(moveName);
+        const odComboStrengths = moveStrength === 'OD' ? parseOdComboStrengths(moveName) : null;
 
         return (
           <div key={moveName} style={styles.moveBlock}>
             <div style={styles.moveHeaderRow}>
+              {nameBadges && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  {nameBadges.map((badge, index) => (
+                    <span key={index} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                      {badge.direction && (
+                        <>
+                          <span style={styles.commandArrow}>{badge.direction}</span>
+                          <span style={{ fontSize: 16, color: 'var(--text-primary)', fontWeight: 900 }}>＋</span>
+                        </>
+                      )}
+                      <ButtonIcon button={badge.button} strength={badge.strength} size={28} />
+                    </span>
+                  ))}
+                </span>
+              )}
               <span style={styles.nameCell}>{moveName}</span>
+
+              {move?.requiredPrecedingMoveName && (
+                <span style={styles.precedingMoveHint}>（{move.requiredPrecedingMoveName}の後に）</span>
+              )}
+
+              {move && (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={styles.commandPreviewButton}
+                  disabled={!canEditCommand}
+                  onClick={() => setOpenCommandMoveId((id) => (id === move.id ? null : move.id))}
+                  title="コマンド（この技の強度違いすべてで共通です）"
+                >
+                  {move.command?.kind === 'input' ? (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      {move.command.directions.map((direction, index) => (
+                        <span key={index} style={styles.commandArrow}>{direction}</span>
+                      ))}
+                      {move.command.directions.length > 0 && (
+                        <span style={{ fontSize: 16, fontWeight: 900, color: 'var(--text-primary)' }}>＋</span>
+                      )}
+                      {moveStrength === 'OD' ? (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                          <ButtonIcon
+                            button={move.command.button}
+                            strength={odComboStrengths?.[0]}
+                            size={22}
+                          />
+                          <ButtonIcon
+                            button={move.command.button}
+                            strength={odComboStrengths?.[1]}
+                            size={22}
+                          />
+                        </span>
+                      ) : (
+                        <ButtonIcon
+                          button={move.command.button}
+                          strength={moveStrength ?? move.command.buttonStrength}
+                          size={22}
+                        />
+                      )}
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{formatCommandPreview(move.command)}</span>
+                  )}
+                </button>
+              )}
+
               <label style={styles.multiHitLabel}>
                 <input
                   type="checkbox"
@@ -440,6 +533,15 @@ function MoveStatsTable({
                 </label>
               )}
             </div>
+
+            {move && openCommandMoveId === move.id && (
+              <div style={styles.commandEditorBlock}>
+                <CommandEditor
+                  command={move.command}
+                  onChange={(command) => setMoveDefinitionCommand(characterId, move.id, command)}
+                />
+              </div>
+            )}
 
             {stats.isMultiHit ? (
               <div style={styles.hitsBlock}>
@@ -857,6 +959,40 @@ const styles: Record<string, CSSProperties> = {
     fontSize: 11,
     color: 'var(--text-muted)',
     whiteSpace: 'nowrap',
+  },
+  // 「特定の技の後でないと出せない」技（requiredPrecedingMoveName）の技名横に出す注記
+  // （例:「追撃（大義の巨腕の後に）」。技名（nameCell）より目立ってはいけないため、
+  // 同じ見た目にする（2026-10-29ユーザー指摘：必殺技の名称と同等かそれ以下であるべき）
+  precedingMoveHint: {
+    flex: '0 0 auto',
+    fontSize: 12,
+    fontWeight: 700,
+    color: 'var(--text-secondary)',
+    whiteSpace: 'nowrap',
+  },
+  commandPreviewButton: {
+    flex: '0 0 auto',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 4,
+    fontSize: 11,
+    padding: '2px 8px',
+    letterSpacing: 1,
+    whiteSpace: 'nowrap',
+  },
+  // 技名横の方向矢印。主張が弱いという指摘を受け、太字・大きめ・明るい色にする
+  // （2026-10-27ユーザー指摘）
+  commandArrow: {
+    fontSize: 22,
+    fontWeight: 900,
+    color: 'var(--text-primary)',
+    lineHeight: 1,
+  },
+  commandEditorBlock: {
+    padding: '6px 8px',
+    marginBottom: 4,
+    borderRadius: 6,
+    background: 'var(--bg-elevated)',
   },
   cancelRow: {
     display: 'flex',

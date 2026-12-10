@@ -4,7 +4,7 @@
 // 幅は固定し、高さは技名の行数（最大2行）に応じて伸縮させることで、
 // 円形だった頃より縦のスペースを取らないようにしている。
 
-import { Fragment, type CSSProperties } from 'react';
+import { Fragment, useMemo, type CSSProperties } from 'react';
 import type { MoveNode } from '../types';
 import { resolveNodeVisualStyle, NODE_BODY_COLOR_VAR, NODE_BORDER_COLOR_VAR } from '../utils/nodeVisualStyle';
 import {
@@ -16,6 +16,9 @@ import {
 } from '../utils/nodeSizing';
 import { applyManualLineBreaks, resolveDisplayLabel } from '../utils/textDisplay';
 import { useDragOverZone, useIsDragSource } from '../utils/nodeDragController';
+import { useAppStore, useVisibleCharacters } from '../store';
+import { buildMoveCommandLookup, resolveCommandIconDisplay } from '../utils/moveCommandDisplay';
+import { CommandIconLabel } from './CommandIconLabel';
 
 /**
  * コンボ終了・端限定・位置限定・ディレイを示す、ノード右上の角のマーク。一番優先度が高い
@@ -258,6 +261,24 @@ export function MoveNodeCircle({
   const isLeaf = node.children.length === 0;
   const visual = resolveNodeVisualStyle(node.moveName, node.attributes);
   const cornerFolds = resolveCornerFolds(node, visual);
+
+  // 技名⇔コマンド表示のアプリ全体トグル。木を開いている画面（コンボ/置き攻め共通）の
+  // どのノードもこのフックで直接判定することで、5箇所あるMoveNodeCircleの呼び出し元
+  // 全てにpropsを配線せずに済ませている（2026-10-31ユーザー要望）
+  const commandDisplayMode = useAppStore((state) => state.commandDisplayMode);
+  const selectedCharacterId = useAppStore((state) => state.selectedCharacterId);
+  const characters = useVisibleCharacters();
+  const commandLookup = useMemo(() => {
+    if (!commandDisplayMode) return null;
+    const character = characters.find((item) => item.id === selectedCharacterId);
+    return character ? buildMoveCommandLookup(character.moveList) : null;
+  }, [commandDisplayMode, characters, selectedCharacterId]);
+  // グループ名で上書き表示中（displayLabelOverride）は、グループ名自体がコマンドでは
+  // 表せないため、コマンド表示モードでも従来通り技名（グループ名）のまま見せる
+  const commandIcon =
+    commandLookup && !displayLabelOverride
+      ? resolveCommandIconDisplay(node.moveName, commandLookup)
+      : null;
   // 角のマーク（ドッグイヤー）ぶんの追加幅（nodeWidthForのCORNER_FOLD_EXTRA_WIDTH_PER_BADGE
   // と同じ計算）。この分だけ右側のpaddingに回すことで、ノード全体を広げても技名の表示
   // 位置が動かず、右側だけにマーク用のスペースが追加されるようにする
@@ -305,12 +326,17 @@ export function MoveNodeCircle({
       onClick={onClick}
       className="flex flex-col items-center justify-center select-none"
       style={{
-        width: nodeWidthFor(node),
+        width: nodeWidthFor(node, commandIcon),
         minHeight: minHeightForCornerFolds(),
         borderRadius: 'var(--radius-lg)',
         position: 'relative',
         background: NODE_BODY_COLOR_VAR[visual.bodyColorKind],
-        border: `${visual.borderWidth === 'thick' || isPicked || isDragOverChild ? 3 : 1.5}px ${isCopyAnchor || isGroupAnchor ? 'dashed' : visual.borderStyle} ${borderColor}`,
+        // 枠線の太さは技自身の属性（visual.borderWidth）だけで決め、isPicked/isDragOverChildでは
+        // 変えない。border-boxでは枠線が太くなるぶんコンテンツ幅が削られ、特にコマンド表示中は
+        // ギリギリの幅で収めているため、ドラッグでノードの上を通過した瞬間に改行してしまい
+        // ドロップ判定がズレて誤操作しやすくなっていた（2026-11-05ユーザー指摘）。
+        // ハイライト自体は下のboxShadow（光るリング）と枠線色の変化で十分に伝わる
+        border: `${visual.borderWidth === 'thick' ? 3 : 1.5}px ${isCopyAnchor || isGroupAnchor ? 'dashed' : visual.borderStyle} ${borderColor}`,
         boxShadow: isSelected || isDragOverChild ? '0 0 0 3px var(--accent-glow)' : 'none',
         // 右だけcornerFoldExtraWidthぶん追加する。左右対称のpaddingだとflexの中央寄せが
         // 広がった幅全体を基準にしてしまい、技名が右へ（＝見た目には左に余白ができる
@@ -458,19 +484,23 @@ export function MoveNodeCircle({
       )}
 
       <span
-        style={{
-          fontSize: 10,
-          fontWeight: 700,
-          color: 'var(--text-secondary)',
-          lineHeight: 1.2,
-          wordBreak: 'break-word',
-          // 呼び名に含まれる改行（ストック段階などを2行目に分けたい場合）をそのまま活かす
-          whiteSpace: 'pre-line',
-          overflow: 'hidden',
-          display: '-webkit-box',
-          WebkitLineClamp: 2,
-          WebkitBoxOrient: 'vertical',
-        }}
+        style={
+          commandIcon
+            ? { display: 'inline-flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 4 }
+            : {
+                fontSize: 10,
+                fontWeight: 700,
+                color: 'var(--text-secondary)',
+                lineHeight: 1.2,
+                wordBreak: 'break-word',
+                // 呼び名に含まれる改行（ストック段階などを2行目に分けたい場合）をそのまま活かす
+                whiteSpace: 'pre-line',
+                overflow: 'hidden',
+                display: '-webkit-box',
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: 'vertical',
+              }
+        }
         title={
           displayLabelOverride
             ? `${displayLabelOverride}（実際の技名: ${node.moveName}）`
@@ -479,7 +509,11 @@ export function MoveNodeCircle({
               : node.moveName
         }
       >
-        {applyManualLineBreaks(displayLabel)}
+        {commandIcon ? (
+          <CommandIconLabel icon={commandIcon} moveLabel={displayLabel} />
+        ) : (
+          applyManualLineBreaks(displayLabel)
+        )}
       </span>
 
       {/* 実キャラのノードは、specialNoteを常時テキストでは出さずノード全体のホバー

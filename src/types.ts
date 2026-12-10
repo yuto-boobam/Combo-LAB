@@ -25,6 +25,37 @@ export type MoveStrength = '弱' | '中' | '強' | 'OD';
 /** 必殺技の強度モード（MoveDefinition.strengthMode参照）。未設定なら弱/中/強/ODの4強度 */
 export type SpecialMoveStrengthMode = 'none' | 'normalOd' | 'level' | 'fixed';
 
+/**
+ * 「コマンド表示」機能（専門用語なしで矢印＋ボタンでコンボを見せる、2026-10-23ユーザー要望）
+ * 用の方向。レバー入力の8方向をそのまま矢印で持つ（数字表記にはしない、という指定）
+ */
+export type CommandDirection = '↑' | '↗' | '→' | '↘' | '↓' | '↙' | '←' | '↖';
+export const COMMAND_DIRECTIONS: CommandDirection[] = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+
+/**
+ * コマンド表示用のボタン種別。色（弱=黄/中=緑/強=赤、ODは3色まとめて表示）は技の強度側
+ * （MoveStrength）から決まるため、MoveCommand自体はP/Kの形（アイコンの違い）だけを持つ
+ */
+export type CommandButton = 'P' | 'K';
+export const COMMAND_BUTTONS: CommandButton[] = ['P', 'K'];
+
+/**
+ * 必殺技1つぶんのコマンド（MoveDefinition.command参照）。未設定（undefined）＝まだ
+ * 登録していない、と区別するため、以下の2種類を明示的に持つ（2026-10-23ユーザー指摘）。
+ * - 'input': レバー入力＋ボタンで発動する技。directionsは0個でもよい（方向入力が無く
+ *   特定のボタンだけで発動する技もあるため。0個を「未登録」と区別するためkindで明示する）。
+ *   buttonStrengthは、技自体には強度の概念が無い（MoveDefinition.strengthModeが
+ *   'none'/'level'など）のに、実際のボタン入力は弱/中/強のどれか1つに固定されている技
+ *   （例: 技としては1種類しかないが、強Kでしか発動できない技）のアイコン色付けだけに使う
+ *   任意項目。技に強度のバリエーションがある技（通常の4強度等）は、行ごとの強度が
+ *   そのままアイコン色になるため使わない（2026-10-28ユーザー指摘）
+ * - 'automatic': 入力コマンドが無く、直前の技などから自動的に派生する技。コマンド表示では
+ *   「未登録で空欄」ではなく、派生があること自体が伝わる専用の見た目にする
+ */
+export type MoveCommand =
+  | { kind: 'input'; directions: CommandDirection[]; button: CommandButton; buttonStrength?: MoveStrength }
+  | { kind: 'automatic' };
+
 /** キャラごとの技候補（サイドドロワーの「技」選択欄に並ぶ）。unique/special/superArtのみで使用 */
 export type MoveDefinition = {
   id: string;
@@ -51,6 +82,17 @@ export type MoveDefinition = {
    * プレーンな `${強度}${技名}` のまま確定する
    */
   specialVariantsByStrength?: Partial<Record<MoveStrength, string[]>>;
+  /**
+   * specialVariantsByStrengthの選択肢（例:「OD弾弱派生」）ごとに、コマンド表示の
+   * アイコン色を上書きする。主にOD技なのに選択肢ごとに実際のボタン強度が弱/中/強の
+   * どれか1つに決まっている場合に使う（例:「OD息吹の震撼」のうち「OD弾弱派生」は
+   * 実際には弱ボタン1つで出る）。指定があれば、その行のアイコンは強度に応じた単色
+   * アイコン1つで表示される。未指定の選択肢は従来通りOD強度のモノクロ2つ
+   * （任意のボタン2つ、の意）のまま。技を複数のMoveDefinitionに分けず、1つの技の
+   * ままでも正しい色のアイコンを出したい、という要望のための項目
+   * （2026-10-29ユーザー要望）
+   */
+  specialVariantButtonStrengths?: Partial<Record<string, MoveStrength>>;
   /**
    * SA(superArt)・必殺技(special)を問わず、特殊性能ありの技でのみ使う。trueなら「特殊性能を
    * 選んでも技名は変えず、実際に使った特殊性能は末端ノードのbranchStats側で持つ」という
@@ -117,6 +159,14 @@ export type MoveDefinition = {
    * 未設定＝従来通り直前ノードのダメージも通常通り加算する（2026-11-01ユーザー要望）
    */
   excludesPrecedingMoveFromDamage?: boolean;
+  /**
+   * 必殺技(special)のみで使う。「コマンド表示」機能（専門用語なしで矢印＋色付きボタンで
+   * コンボを見せる）用に、レバー入力の方向シーケンスとボタン種別（P/K、形で区別）を
+   * 登録する。強度（弱/中/強/OD）はここでは持たず、表示側で強度ごとに色を重ねる
+   * （弱中強の同じ技は、同じdirections/buttonのまま色だけ変わる）。未設定ならその技は
+   * コマンド表示に対応しない（従来通りの技名表示のまま。2026-10-23ユーザー要望）
+   */
+  command?: MoveCommand;
 };
 
 // ── ノードの属性 ──────────────────────────────────────────────────────────

@@ -6,6 +6,7 @@
 import type { MoveNode } from '../types';
 import { applyManualLineBreaks, resolveDisplayLabel } from './textDisplay';
 import { countCornerFolds } from './nodeVisualStyle';
+import type { CommandIconDisplay } from './moveCommandDisplay';
 
 // ノード幅の下限値。以前は「一番長い技名でも改行させない」方針で
 // 72→88→68→76→92→100pxと技名が長くなるたびに広げ続けていたが、それでも
@@ -98,6 +99,66 @@ export function estimateNodeWidthForLabel(label: string): number {
   const requiredForLabel = Math.ceil(estimateLabelWidth(label)) + NODE_LABEL_PADDING_X;
   return Math.max(NODE_WIDTH, requiredForLabel);
 }
+
+// コマンド表示モード（技名ではなく矢印＋色付きボタンで表示する。CommandIconLabel.tsx参照）
+// 用の幅計算。技名の長さではなくアイコン・矢印の実際の描画幅で決まるため、
+// 技名ベースのestimateNodeWidthForLabelとは別の見積もりが必要（2026-11-01ユーザー指摘：
+// コマンド表示時にノードが縦に伸びてしまう＝横幅が足りずアイコンが折り返している）
+const COMMAND_ICON_SIZE = 18; // CommandIconLabel.tsxのICON_SIZEと揃える
+const COMMAND_ICON_GAP = 3;
+const COMMAND_BADGE_SEPARATOR_WIDTH = 14; // 段をまたぐ「▶」ぶんの幅＋前後の間隔
+// 技名ベースの見積もり（estimateTextWidth）にはNODE_LABEL_WIDTH_SAFETY_MARGINの余裕があるが、
+// アイコン・矢印の実測値を単純に足し合わせるコマンド表示の見積もりには同種の余裕が無かった。
+// ギリギリの幅のまま改行してしまうと、ドラッグでノードの上を一瞬通過しただけで改行が
+// 起きて見た目が変わり、ドロップ先の判定が安定しない（2026-11-05ユーザー指摘）ため、
+// 少し余裕を持たせておく
+const COMMAND_WIDTH_SAFETY_MARGIN = 4;
+// 自動派生の技は、コマンド表示中も技名自体をそのまま表示する（2026-11-01ユーザー要望：
+// 「（自動）」だけでは技名が分からない）ため、アイコンではなく技名ベースの幅計算に
+// 委ねる（nodeWidthFor参照）。ここではnull＝技名ベースの計算にフォールバック、を返す
+export const COMMAND_AUTOMATIC_SUFFIX = '（自動派生）';
+// 方向矢印（→↓等）はCommandIconLabel.tsx側でfontSize 13, fontWeight 900で描画される
+const COMMAND_DIRECTION_FONT = `900 13px 'Inter', -apple-system, BlinkMacSystemFont, sans-serif`;
+
+let directionMeasureContext: CanvasRenderingContext2D | null | undefined;
+function getDirectionMeasureContext(): CanvasRenderingContext2D | null {
+  if (directionMeasureContext !== undefined) return directionMeasureContext;
+  if (typeof document === 'undefined') {
+    directionMeasureContext = null;
+    return directionMeasureContext;
+  }
+  const ctx = document.createElement('canvas').getContext('2d');
+  if (ctx) ctx.font = COMMAND_DIRECTION_FONT;
+  directionMeasureContext = ctx;
+  return directionMeasureContext;
+}
+
+function estimateDirectionsWidth(directions: readonly string[]): number {
+  if (directions.length === 0) return 0;
+  const text = directions.join('');
+  const ctx = getDirectionMeasureContext();
+  const width = ctx ? ctx.measureText(text).width * NODE_LABEL_WIDTH_SAFETY_MARGIN : text.length * 13;
+  return width + COMMAND_ICON_GAP;
+}
+
+/**
+ * 解決済みのコマンドアイコン内容（resolveCommandIconDisplay）から、折り返しなしで
+ * 収まるノード幅の目安を求める。iconがnull/undefined（コマンド未登録で技名表示に
+ * フォールバックする行）の場合はnullを返し、呼び出し側は技名ベースの計算に戻す
+ */
+export function estimateCommandIconWidth(icon: CommandIconDisplay | null | undefined): number | null {
+  if (!icon || icon.kind === 'automatic') return null;
+  if (icon.kind === 'badges') {
+    return icon.segments.reduce((total, segment, index) => {
+      const separator = index > 0 ? COMMAND_BADGE_SEPARATOR_WIDTH : 0;
+      const directionWidth = estimateDirectionsWidth(segment.direction ? [segment.direction] : []);
+      return total + separator + directionWidth + COMMAND_ICON_SIZE + COMMAND_ICON_GAP;
+    }, 0);
+  }
+  const directionWidth = estimateDirectionsWidth(icon.directions);
+  const iconsWidth = icon.kind === 'single' ? COMMAND_ICON_SIZE : COMMAND_ICON_SIZE * 2 + 1;
+  return directionWidth + iconsWidth;
+}
 // 実測前（マウント直後）の仮の高さ。1〜2行の技名がだいたい収まる目安値で、
 // 実際の高さはuseNodeHeightsの実測値にすぐ置き換わる（NODE_WIDTHと同じ比率で縮小）
 export const NODE_DEFAULT_HEIGHT = 34;
@@ -151,8 +212,20 @@ export const TUTORIAL_NODE_EXTRA_WIDTH = 60;
 
 export function nodeWidthFor(
   node: Pick<MoveNode, 'specialNote' | 'id' | 'moveName' | 'displayName' | 'attributes'>,
+  commandIcon?: CommandIconDisplay | null,
 ): number {
-  const dynamicBase = estimateNodeWidthForLabel(resolveDisplayLabel(node));
+  const commandWidth = estimateCommandIconWidth(commandIcon);
+  const dynamicBase =
+    commandWidth !== null
+      ? Math.max(NODE_WIDTH, Math.ceil(commandWidth) + NODE_LABEL_PADDING_X + COMMAND_WIDTH_SAFETY_MARGIN)
+      : estimateNodeWidthForLabel(
+          // 「（自動派生）」は技名と別行で表示する（CommandIconLabel.tsx参照）ため、
+          // 幅も「｜」区切り（既存の手動改行の仕組み）でその行ごとの最大幅を取る。
+          // 1行にまとめて長さを足し合わせると、このノードだけ必要以上に広くなる
+          commandIcon?.kind === 'automatic'
+            ? `${resolveDisplayLabel(node)}｜${COMMAND_AUTOMATIC_SUFFIX}`
+            : resolveDisplayLabel(node),
+        );
   // 実キャラのノードはspecialNoteを常時テキストで出さずホバーだけで見せるため、横幅を
   // 広げる必要が無い（MoveNodeCircle.tsx参照）。チュートリアル用ノードだけは引き続き
   // 常時テキストで表示するため、その分の幅をここで確保する
