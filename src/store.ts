@@ -1096,6 +1096,27 @@ export type AppState = {
    */
   copyGroupToClipboard: (characterId: string, occurrenceRootNodeId: string) => void;
 
+  /**
+   * グループ画面で、複数の既存グループ（の特定の出現箇所）を選んで1つの新しいグループに
+   * 統合するための選択状態。occurrenceRootNodeId（各出現箇所の先頭ノードid）の集合
+   * （2026-11-05ユーザー要望：SA1/SA2/SA3のように別々に作った複数のグループを、
+   * 1つの折りたたみピルとして呼び出せるようにしたい）
+   */
+  groupMergeSelectedIds: string[];
+  toggleGroupMergeSelection: (occurrenceRootNodeId: string) => void;
+  clearGroupMergeSelection: () => void;
+  /**
+   * groupMergeSelectedIdsで選んだ各出現箇所の内容（分岐を含む）を複製し、すべて新しい
+   * 1つのgroupIdへ付け替えた上で、束ねるための仮の分岐点ノード（技名は新グループ名
+   * そのもの。技データには存在しない名前のため、ダメージ等の自動計算には影響しない）の
+   * 子として組み立て、クリップボードへ入れる。元の各グループは一切変更しない（非破壊）。
+   * isReusable=falseなら、作成したグループにisTemporary: trueを付ける（グループタブの
+   * 一覧には出てこなくなるが、木の中での折りたたみピル表示自体は通常通り機能する）。
+   * 呼び出し側は、サイドドロワーに現れるクリップボードをコンボ画面でドラッグ＆ドロップして
+   * 挿入する（2026-11-05ユーザー要望）
+   */
+  confirmGroupMerge: (characterId: string, name: string, isReusable: boolean) => void;
+
   // ──「共通区間を名前付きグループとして折りたたむ」機能 ────────────────────
   // グループ化モード: 1つ以上の「枝」（あるノードを起点に、そこから続く一本道＝分岐なしの
   // 区間）をまとめて選び、まとめて同じ名前を付ける。名前を付けた区間は木の表示上、
@@ -2352,6 +2373,85 @@ export const useAppStore = create<AppState>()(
           });
 
           return { clipboard: [collectGroupSubtree(found.node)] };
+        });
+      },
+
+      groupMergeSelectedIds: [],
+
+      toggleGroupMergeSelection: (occurrenceRootNodeId) => {
+        set((state) => ({
+          groupMergeSelectedIds: state.groupMergeSelectedIds.includes(occurrenceRootNodeId)
+            ? state.groupMergeSelectedIds.filter((id) => id !== occurrenceRootNodeId)
+            : [...state.groupMergeSelectedIds, occurrenceRootNodeId],
+        }));
+      },
+
+      clearGroupMergeSelection: () => {
+        set({ groupMergeSelectedIds: [] });
+      },
+
+      confirmGroupMerge: (characterId, name, isReusable) => {
+        set((state) => {
+          const trimmedName = name.trim();
+          const character = state.characters.find((item) => item.id === characterId);
+          if (!character || !trimmedName || state.groupMergeSelectedIds.length === 0) {
+            return { groupMergeSelectedIds: [] };
+          }
+
+          const newGroupId =
+            character.namedComboGroups.find((group) => group.name === trimmedName)?.id ?? makeId();
+
+          // 統合後のグループIDへ、部分木全体（分岐も含む）のgroupIdを一括で付け替える
+          const retagGroupId = (node: MoveNode): MoveNode => ({
+            ...node,
+            groupId: newGroupId,
+            children: node.children.map(retagGroupId),
+          });
+
+          const branches: MoveNode[] = [];
+          state.groupMergeSelectedIds.forEach((occurrenceRootNodeId) => {
+            const found = findNodeInComboTrees(character.comboTrees, occurrenceRootNodeId);
+            if (!found) return;
+            const groupId = found.node.groupId;
+            if (!groupId) return;
+
+            // copyGroupToClipboardと同じ考え方：出現箇所以下、同じgroupIdを持つ子孫だけを
+            // （分岐も含めて）複製する
+            const collectGroupSubtree = (node: MoveNode): MoveNode => ({
+              ...node,
+              children: node.children.filter((child) => child.groupId === groupId).map(collectGroupSubtree),
+            });
+
+            branches.push(retagGroupId(collectGroupSubtree(found.node)));
+          });
+
+          if (branches.length === 0) return { groupMergeSelectedIds: [] };
+
+          // 束ねるための仮の分岐点ノード。技名は新グループ名そのものにしておく（技データには
+          // 存在しない名前なので未登録技扱いになり、ダメージ等の自動計算には影響しない。折りたたみ
+          // 表示中はどのみちグループ名で上書き表示される）
+          const anchor: MoveNode = {
+            ...makeMoveNode(trimmedName, [], state.nickname),
+            groupId: newGroupId,
+            children: branches,
+          };
+
+          const groupAlreadyExists = character.namedComboGroups.some((group) => group.id === newGroupId);
+          const nextCharacters = groupAlreadyExists
+            ? state.characters
+            : state.characters.map((item) =>
+                item.id === characterId
+                  ? {
+                      ...item,
+                      namedComboGroups: [
+                        ...item.namedComboGroups,
+                        { id: newGroupId, name: trimmedName, isTemporary: isReusable ? undefined : true },
+                      ],
+                    }
+                  : item,
+              );
+
+          return { characters: nextCharacters, clipboard: [anchor], groupMergeSelectedIds: [] };
         });
       },
 

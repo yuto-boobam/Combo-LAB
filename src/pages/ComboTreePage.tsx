@@ -141,6 +141,10 @@ export function ComboTreePage() {
   const matchedAnchorIds = useAppStore((state) => state.matchedAnchorIds);
   const startEditingMatch = useAppStore((state) => state.startEditingMatch);
   const copyGroupToClipboard = useAppStore((state) => state.copyGroupToClipboard);
+  const groupMergeSelectedIds = useAppStore((state) => state.groupMergeSelectedIds);
+  const toggleGroupMergeSelection = useAppStore((state) => state.toggleGroupMergeSelection);
+  const clearGroupMergeSelection = useAppStore((state) => state.clearGroupMergeSelection);
+  const confirmGroupMerge = useAppStore((state) => state.confirmGroupMerge);
   const startGroupSync = useAppStore((state) => state.startGroupSync);
   const replaceModeAnchorId = useAppStore((state) => state.replaceModeAnchorId);
   const cancelCopyMode = useAppStore((state) => state.cancelCopyMode);
@@ -209,6 +213,8 @@ export function ComboTreePage() {
   );
 
   const groupSelectedSet = useMemo(() => new Set(groupSelectedIds), [groupSelectedIds]);
+
+  const groupMergeSelectedSet = useMemo(() => new Set(groupMergeSelectedIds), [groupMergeSelectedIds]);
 
   const expandedGroupSet = useMemo(() => new Set(expandedGroupIds), [expandedGroupIds]);
 
@@ -407,6 +413,12 @@ export function ComboTreePage() {
     }
   }, [treeViewMode, copyModeAnchorId, groupModeActive, matchModeAnchorId, replaceModeAnchorId]);
 
+  // グループ画面で複数のグループ（の特定の出現箇所）を選んで統合するための選択モード。
+  // 「グループを統合する」ボタンを押している間だけ各グループ名の横にチェックボックスが
+  // 現れる（2026-11-05ユーザー要望：普段は隠れていて邪魔にならない、押した時だけ選択
+  // 操作に入れる形にしたい）
+  const [isGroupMergeSelectMode, setIsGroupMergeSelectMode] = useState(false);
+
   // 上記の自動切り替えがある間は「グループ」「一覧」タブを押しても即座にコンボタブへ
   // 戻されてしまい、ボタンが反応しないように見える。タブを明示的に押した時は、その意思を
   // 優先して進行中のモードをキャンセルしてから切り替える
@@ -418,6 +430,10 @@ export function ComboTreePage() {
         if (matchModeAnchorId) cancelMatchMode();
         if (replaceModeAnchorId) cancelReplaceSelection();
       }
+      if (mode !== 'group' && isGroupMergeSelectMode) {
+        setIsGroupMergeSelectMode(false);
+        clearGroupMergeSelection();
+      }
       setTreeViewMode(mode);
     },
     [
@@ -425,10 +441,12 @@ export function ComboTreePage() {
       groupModeActive,
       matchModeAnchorId,
       replaceModeAnchorId,
+      isGroupMergeSelectMode,
       cancelCopyMode,
       cancelGroupMode,
       cancelMatchMode,
       cancelReplaceSelection,
+      clearGroupMergeSelection,
     ],
   );
 
@@ -483,6 +501,29 @@ export function ComboTreePage() {
       setIsDrawerOpen(true);
     },
     [selectedCharacterId, startGroupSync],
+  );
+
+  // グループ画面で複数のグループ（の特定の出現箇所）を選んで統合し、新しい1つのグループに
+  // まとめてクリップボードへ入れる機能。「グループを統合する」ボタンを押している間だけ
+  // 各グループ名の横にチェックボックスが現れる（2026-11-05ユーザー要望：普段は隠れていて
+  // 邪魔にならない、押した時だけ選択操作に入れる形にしたい）
+  const toggleGroupMergeSelectMode = useCallback(() => {
+    setIsGroupMergeSelectMode((active) => {
+      if (active) clearGroupMergeSelection();
+      return !active;
+    });
+  }, [clearGroupMergeSelection]);
+
+  // 確定後はサイドドロワーを開き、現れるクリップボードプレビューをそのままドラッグ＆
+  // ドロップで挿入できるようにする
+  const confirmGroupMergeFromGroupView = useCallback(
+    (name: string, isReusable: boolean) => {
+      if (!selectedCharacterId) return;
+      confirmGroupMerge(selectedCharacterId, name, isReusable);
+      setIsGroupMergeSelectMode(false);
+      setIsDrawerOpen(true);
+    },
+    [selectedCharacterId, confirmGroupMerge],
   );
 
   // ── ドラッグで画面を動かす（パン）
@@ -632,10 +673,17 @@ export function ComboTreePage() {
   }, [trees, collapsedSet, nodeHeights, groupNameById, expandedGroupSet, commandLookup]);
 
   // ── グループ表示モード: 名前付きグループの全出現箇所を、木を横断して集めて
-  // 1出現=1本道として並べる（実データには手を入れない。詳細は groupOccurrences.ts 参照）
+  // 1出現=1本道として並べる（実データには手を入れない。詳細は groupOccurrences.ts 参照）。
+  // 「今回限り」で統合したグループ（isTemporary）は、木の中での折りたたみピル表示自体は
+  // 他のグループと同じようにできる必要があるため名前解決(groupNameById)には含めるが、
+  // この一覧（グループタブ自体）には出さない（2026-11-05ユーザー要望）
+  const temporaryGroupIds = useMemo(
+    () => new Set((character?.namedComboGroups ?? []).filter((group) => group.isTemporary).map((group) => group.id)),
+    [character],
+  );
   const groupOccurrences = useMemo(
-    () => findGroupOccurrences(trees, groupNameById),
-    [trees, groupNameById],
+    () => findGroupOccurrences(trees, groupNameById).filter((occurrence) => !temporaryGroupIds.has(occurrence.groupId)),
+    [trees, groupNameById, temporaryGroupIds],
   );
 
   const groupForest = useMemo(() => {
@@ -839,6 +887,30 @@ export function ComboTreePage() {
             />
             <CommandDisplayModeToggle active={commandDisplayMode} onToggle={toggleCommandDisplayMode} />
 
+            {/* グループタブ内でのみ表示。複数のグループを統合するための選択モードを
+                切り替える（2026-11-05ユーザー要望） */}
+            {treeViewMode === 'group' && !isReadOnly && (
+              <button
+                type="button"
+                onClick={toggleGroupMergeSelectMode}
+                className={isGroupMergeSelectMode ? 'btn-primary' : 'btn-ghost'}
+                title="複数のグループを1つに統合して、新しいグループとして登録します"
+                style={{
+                  height: 28,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  borderRadius: 9,
+                  padding: '0 9px',
+                  fontSize: 11,
+                  fontWeight: 900,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {isGroupMergeSelectMode ? 'グループ選択中…' : 'グループを統合する'}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -990,6 +1062,8 @@ export function ComboTreePage() {
                     onSetGroupPurpose={(groupId, purpose) => setComboGroupPurpose(character.id, groupId, purpose)}
                     existingGroupPurposes={existingGroupPurposes}
                     onStartGroupSync={startGroupSyncFromGroupView}
+                    mergeSelectedIds={groupMergeSelectedSet}
+                    onToggleMergeSelect={isGroupMergeSelectMode ? toggleGroupMergeSelection : undefined}
                     isGuest={isReadOnly}
                   />
                 )}
@@ -1483,6 +1557,13 @@ export function ComboTreePage() {
 
       <NodeDragGhost />
       <FloatingZoomBar zoom={zoom} onChange={setZoom} />
+      {treeViewMode === 'group' && !isReadOnly && isGroupMergeSelectMode && (
+        <GroupMergeBar
+          selectedCount={groupMergeSelectedIds.length}
+          onConfirm={confirmGroupMergeFromGroupView}
+          onCancel={toggleGroupMergeSelectMode}
+        />
+      )}
     </div>
   );
 }
@@ -1784,6 +1865,126 @@ function FloatingZoomBar({
 }
 
 // ────────────────────────────────────────────────────────────
+// グループ画面で複数のグループ（の出現箇所）を選んで統合するための確認バー。右下の
+// ズームバーのすぐ上に常時浮かべて表示する（2026-11-05ユーザー要望：SA1/SA2/SA3のように
+// 別々に作った複数のグループを、1つの折りたたみピルとして呼び出せるようにしたい）。
+// 「これで統合」を押すまでは件数表示のみ、押した後は名前入力・再利用可否の確認に進む
+// 2段階の流れにしている
+// ────────────────────────────────────────────────────────────
+
+function GroupMergeBar({
+  selectedCount,
+  onConfirm,
+  onCancel,
+}: {
+  selectedCount: number;
+  onConfirm: (name: string, isReusable: boolean) => void;
+  onCancel: () => void;
+}) {
+  const [step, setStep] = useState<'select' | 'name'>('select');
+  const [name, setName] = useState('');
+  const [isReusable, setIsReusable] = useState(true);
+
+  const handleConfirm = () => {
+    if (!name.trim()) return;
+    onConfirm(name, isReusable);
+    setStep('select');
+    setName('');
+    setIsReusable(true);
+  };
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        bottom: 56,
+        right: 16,
+        zIndex: 40,
+        display: 'grid',
+        gap: 6,
+        padding: '8px 10px',
+        borderRadius: 12,
+        background: 'rgba(15, 23, 42, 0.92)',
+        border: '1px solid rgba(148, 163, 184, 0.3)',
+        filter: 'drop-shadow(0 6px 16px rgba(0, 0, 0, 0.35))',
+        minWidth: 200,
+      }}
+    >
+      {step === 'select' ? (
+        <>
+          <span style={{ fontSize: 12, fontWeight: 800, color: '#e5e7eb', whiteSpace: 'nowrap' }}>
+            {selectedCount}件のグループを選択中
+          </span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={selectedCount < 2}
+              onClick={() => setStep('name')}
+              style={{ flex: 1, fontSize: 12, padding: '4px 10px', whiteSpace: 'nowrap' }}
+              title={selectedCount < 2 ? 'あと1件以上選んでください' : '選んだグループを統合します'}
+            >
+              これで統合
+            </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={onCancel}
+              style={{ fontSize: 12, padding: '4px 10px', whiteSpace: 'nowrap' }}
+            >
+              キャンセル
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <input
+            type="text"
+            className="input-field"
+            autoFocus
+            placeholder="統合後の新しいグループ名"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') handleConfirm();
+              if (event.key === 'Escape') setStep('select');
+            }}
+            style={{ fontSize: 12, padding: '4px 8px' }}
+          />
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: '#e5e7eb' }}>
+            <input
+              type="checkbox"
+              checked={isReusable}
+              onChange={(event) => setIsReusable(event.target.checked)}
+            />
+            今後も使うグループとして登録する（オフ＝今回限り。グループ一覧には出てきません）
+          </label>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={!name.trim()}
+              onClick={handleConfirm}
+              style={{ flex: 1, fontSize: 12, padding: '4px 10px', whiteSpace: 'nowrap' }}
+            >
+              確定してコピー
+            </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => setStep('select')}
+              style={{ fontSize: 12, padding: '4px 10px', whiteSpace: 'nowrap' }}
+            >
+              戻る
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ────────────────────────────────────────────────────────────
 // 画面比率（ズーム）バー
 // ────────────────────────────────────────────────────────────
 
@@ -2058,6 +2259,8 @@ function GroupOverviewContent({
   onSetGroupPurpose,
   existingGroupPurposes,
   onStartGroupSync,
+  mergeSelectedIds,
+  onToggleMergeSelect,
   isGuest,
 }: {
   groupForest: GroupForestLike;
@@ -2072,6 +2275,9 @@ function GroupOverviewContent({
   onSetGroupPurpose: (groupId: string, purpose: string) => void;
   existingGroupPurposes: string[];
   onStartGroupSync: (nodeId: string) => void;
+  mergeSelectedIds: Set<string>;
+  // 未指定（統合の選択モード中でない時、またはゲスト等）ならチェックボックス自体を出さない
+  onToggleMergeSelect?: (nodeId: string) => void;
   isGuest: boolean;
 }) {
   return (
@@ -2120,6 +2326,10 @@ function GroupOverviewContent({
               onRename={!isGuest ? (name) => onRenameGroup(block.groupId, name) : undefined}
               onSetPurpose={!isGuest ? (purpose) => onSetGroupPurpose(block.groupId, purpose) : undefined}
               onSync={!isGuest ? () => onStartGroupSync(rootId) : undefined}
+              isSelectedForMerge={mergeSelectedIds.has(rootId)}
+              onToggleMergeSelect={
+                !isGuest && onToggleMergeSelect ? () => onToggleMergeSelect(rootId) : undefined
+              }
             />
 
             <div
@@ -2194,6 +2404,8 @@ function GroupOccurrenceHeader({
   onRename,
   onSetPurpose,
   onSync,
+  isSelectedForMerge,
+  onToggleMergeSelect,
 }: {
   groupName: string;
   treeLabel: string;
@@ -2211,6 +2423,9 @@ function GroupOccurrenceHeader({
   onSetPurpose?: (purpose: string) => void;
   // 未指定（ゲスト等）なら一括反映アイコン自体を出さない
   onSync?: () => void;
+  isSelectedForMerge: boolean;
+  // 未指定（ゲスト等）ならチェックボックス自体を出さない
+  onToggleMergeSelect?: () => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [draftName, setDraftName] = useState(groupName);
@@ -2338,6 +2553,16 @@ function GroupOccurrenceHeader({
         >
           🔁
         </button>
+      )}
+
+      {onToggleMergeSelect && (
+        <input
+          type="checkbox"
+          checked={isSelectedForMerge}
+          onChange={onToggleMergeSelect}
+          title="複数のグループを統合して、新しい1つのグループとして登録する時の選択に使います"
+          style={{ width: 14, height: 14, cursor: 'pointer' }}
+        />
       )}
 
       <button
