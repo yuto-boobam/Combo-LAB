@@ -32,7 +32,8 @@ import { supabase } from './utils/supabaseClient';
 import { createInitialCharacterRoster, createDefaultSuperArtMoves } from './data/characterRoster';
 import { MOVE_STATS_SEED } from './data/moveStatsSeed';
 import { TUTORIAL_CHARACTER_ID, createTutorialCharacter } from './data/tutorialCharacter';
-import { canEditMoveStatsLocally } from './utils/localEditAccess';
+import { canEditMoveStatsLocally, canEditMoveDefinitionsLocally } from './utils/localEditAccess';
+import { mergeMoveListWithSeed } from './utils/moveListMerge';
 import { SHOWCASE_CHARACTERS } from './data/comboShowcase';
 import { findNode, buildParentMap, collectGroupChain } from './lib/tree';
 import { findNodeInComboTrees } from './utils/comboTreeSearch';
@@ -41,6 +42,17 @@ import { collectChain, findMatchingChains } from './utils/chainMatch';
 import { RUSH_HIGHLIGHT_MOVE_NAMES } from './utils/nodeVisualStyle';
 import { markGuestTutorialSeen, clearGuestTutorialSeen } from './utils/guestTutorialSession';
 import { DEFAULT_BRANCH_STATS, createDefaultFinishingMoveOption } from './utils/branchStatsDefaults';
+
+/**
+ * moveList（技の登録情報）を読み込み時に技登録情報の正本（MOVE_DEFINITIONS_SEED）と
+ * 突き合わせる。ローカル編集中（canEditMoveDefinitionsLocally）は自分の下書きが
+ * シードへ上書きされて消えないよう、そのまま使う。それ以外は常にシードをマージする
+ * （moveStatsDatabaseの「canEditMoveStatsLocally時だけローカル優先」と同じ考え方。
+ * src/utils/moveListMerge.ts参照）
+ */
+function resolveMoveListForLoad(moveList: MoveDefinition[], characterId: string): MoveDefinition[] {
+  return canEditMoveDefinitionsLocally() ? moveList : mergeMoveListWithSeed(moveList, characterId);
+}
 
 /**
  * 保存済みキャラデータを現行スキーマに合わせて補完する（読み込み時の移行措置）。
@@ -428,13 +440,16 @@ function normalizeImportedCharacter(imported: Partial<Character>, fallback: Char
     id: fallback.id,
     name: typeof imported.name === 'string' && imported.name ? imported.name : fallback.name,
     imageUrl: typeof imported.imageUrl === 'string' ? imported.imageUrl : fallback.imageUrl,
-    moveList: Array.isArray(imported.moveList)
-      ? imported.moveList
-          .map((move) => normalizeMoveDefinition(move as Partial<MoveDefinition>))
-          .filter((move): move is MoveDefinition => move !== null)
-          // CAは技を選ぶ一覧には出さない方針（migrateLegacyCharacter参照）
-          .filter((move) => !(move.category === 'superArt' && move.name === 'CA'))
-      : fallback.moveList,
+    moveList: resolveMoveListForLoad(
+      Array.isArray(imported.moveList)
+        ? imported.moveList
+            .map((move) => normalizeMoveDefinition(move as Partial<MoveDefinition>))
+            .filter((move): move is MoveDefinition => move !== null)
+            // CAは技を選ぶ一覧には出さない方針（migrateLegacyCharacter参照）
+            .filter((move) => !(move.category === 'superArt' && move.name === 'CA'))
+        : fallback.moveList,
+      fallback.id,
+    ),
     comboTrees: Array.isArray(imported.comboTrees)
       ? imported.comboTrees
           .map((tree) => normalizeComboTree(tree as Partial<ComboTree>))
@@ -2891,7 +2906,10 @@ export const useAppStore = create<AppState>()(
         const missingRosterCharacters = createInitialCharacterRoster().filter(
           (character) => !existingIds.has(character.id),
         );
-        const restoredCharacters = [...migratedCharacters, ...missingRosterCharacters];
+        const restoredCharacters = [...migratedCharacters, ...missingRosterCharacters].map((character) => ({
+          ...character,
+          moveList: resolveMoveListForLoad(character.moveList, character.id),
+        }));
 
         const baseMoveStatsDatabase =
           canEditMoveStatsLocally() && persisted?.moveStatsDatabase

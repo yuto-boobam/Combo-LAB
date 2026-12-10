@@ -10,7 +10,11 @@ import { useAppStore } from '../store';
 import type { Character } from '../types';
 import { getStoredFileHandle, setStoredFileHandle } from '../utils/fileHandleStore';
 import { downloadJson } from '../utils/downloadJson';
-import { canEditComboShowcaseLocally, canEditMoveStatsLocally } from '../utils/localEditAccess';
+import {
+  canEditComboShowcaseLocally,
+  canEditMoveDefinitionsLocally,
+  canEditMoveStatsLocally,
+} from '../utils/localEditAccess';
 import PatchNotesModal from './patchNotes/PatchNotesModal';
 import { NicknameDisplay, type NicknameDisplayHandle } from './NicknameDisplay';
 
@@ -81,10 +85,12 @@ export default function Header({
   const closePatchNotesModal = useAppStore((state) => state.closePatchNotesModal);
 
   const restoreCharacters = useAppStore((state) => state.restoreCharacters);
+  const characters = useAppStore((state) => state.characters);
   const moveStatsDatabase = useAppStore((state) => state.moveStatsDatabase);
   const restoreMoveStatsDatabase = useAppStore((state) => state.restoreMoveStatsDatabase);
   const canEditMoveStats = !isGuest && canEditMoveStatsLocally();
   const canEditComboShowcase = !isGuest && canEditComboShowcaseLocally();
+  const canEditMoveDefinitions = !isGuest && canEditMoveDefinitionsLocally();
 
   const [isBackupMenuOpen, setIsBackupMenuOpen] = useState(false);
   const [backupMenuPosition, setBackupMenuPosition] = useState({ top: 0, right: 0 });
@@ -163,6 +169,43 @@ export default function Header({
   const handleExportMoveStats = () => {
     downloadJson('combo-lab-move-stats.json', moveStatsDatabase);
     setIsBackupMenuOpen(false);
+  };
+
+  const handleExportMoveDefinitions = () => {
+    const moveDefinitionsByCharacter = Object.fromEntries(
+      characters.map((character) => [character.id, character.moveList]),
+    );
+    downloadJson('combo-lab-move-definitions.json', moveDefinitionsByCharacter);
+    setIsBackupMenuOpen(false);
+  };
+
+  // 技データの「プロジェクトへ保存」と同じ考え方（vite-plugins/comboLabLocalApiPlugin.ts参照）
+  const handleSaveToProjectMoveDefinitions = async () => {
+    setIsBackupMenuOpen(false);
+
+    const moveDefinitionsByCharacter = Object.fromEntries(
+      characters.map((character) => [character.id, character.moveList]),
+    );
+
+    try {
+      const response = await fetch('/__combo-lab-api/move-definitions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(moveDefinitionsByCharacter),
+      });
+
+      if (!response.ok) {
+        const message = await response.text();
+        window.alert(`プロジェクトへの保存に失敗しました。${message}`);
+        return;
+      }
+
+      window.alert('技登録情報をプロジェクトに保存しました。');
+    } catch {
+      window.alert(
+        'プロジェクトへの保存に失敗しました。npm run devで起動しているか確認してください。',
+      );
+    }
   };
 
   const handleImportMoveStatsButtonClick = () => {
@@ -519,6 +562,31 @@ export default function Header({
                             <span>技データを読み込む</span>
                           </button>
                         </>
+                      )}
+
+                      <div style={styles.backupMenuDivider} />
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        style={styles.backupMenuItem}
+                        onClick={handleExportMoveDefinitions}
+                      >
+                        <span>⬇️</span>
+                        <span>技登録情報をエクスポート（全キャラぶん）</span>
+                      </button>
+
+                      {canEditMoveDefinitions && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          style={styles.backupMenuItem}
+                          onClick={handleSaveToProjectMoveDefinitions}
+                          title="開発サーバーを経由して、プロジェクト内のJSONファイルへ直接保存します"
+                        >
+                          <span>💽</span>
+                          <span>技登録情報をプロジェクトへ保存</span>
+                        </button>
                       )}
                     </div>
                   </>
