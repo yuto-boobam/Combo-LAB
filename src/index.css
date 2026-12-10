@@ -67,6 +67,7 @@
   --node-combo-end-badge:       #f43f5e;                  /* コンボ終了の折り目: 赤 */
   --node-corner-limited-badge:  #60a5fa;                  /* 端限定の折り目: 青 */
   --node-position-limited-badge: #a78bfa;                 /* 位置限定（端以外）の折り目: 状況限の紫とは別の、インディゴ寄りの紫 */
+  --node-position-swap-badge:   #2dd4bf;                  /* 入れ替えの折り目: 他の折り目色と被らないティール */
   /* 文字の中身・縁取り色。折り目の色（赤/青/紫）によって文字の読みやすさが変わってしまって
      いたため、縁取り＋中身の2色構成にして、どの色の折り目でもはっきり見えるようにする
      （2026-10-07ユーザー指摘）。白縁取り＋濃い中身／黒縁取り＋明るい中身のどちらが見やすいか
@@ -129,6 +130,7 @@
   --node-combo-end-badge:       #e11d48;
   --node-corner-limited-badge:  #2563eb;
   --node-position-limited-badge: #7c3aed;
+  --node-position-swap-badge:   #0d9488;
   --node-fold-text:             rgba(255, 255, 255, 0.96); /* ライトモードの折り目地色は濃いめなので明るい文字にする（既に地色と十分コントラストがあるため純白のまま） */
   --node-fold-text-outline:     rgba(0, 0, 0, 0.88);
 }

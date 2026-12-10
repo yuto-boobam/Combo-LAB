@@ -86,6 +86,13 @@ function resolveCornerFolds(
       title: visual.positionLimitedNote || '端以外',
     });
   }
+  if (visual.hasPositionSwap) {
+    folds.push({
+      letter: '替',
+      color: 'var(--node-position-swap-badge)',
+      title: '入れ替え（ヒットすると攻撃側と防御側の位置が入れ替わります）',
+    });
+  }
   if (visual.hasDelay) {
     // 「ディレイ」は4文字で収まらないため単漢字の「遅」にする（ユーザー確認済み：
     // カタカナ1文字だと「中デガジェ」のような技名の頭文字と紛らわしい）

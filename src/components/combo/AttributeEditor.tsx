@@ -197,6 +197,18 @@ export function AttributeEditor({
           端限定
         </label>
 
+        {/* ヒットすると攻撃側と防御側の位置が入れ替わる技。端限定・位置限定と同じ専用バッジ
+            （「替」の文字）で示す（2026-11-05ユーザー要望） */}
+        <label style={styles.checkboxRow}>
+          <input
+            type="checkbox"
+            checked={has('positionSwap')}
+            disabled={readOnly}
+            onChange={() => toggleIndependent('positionSwap')}
+          />
+          入れ替え
+        </label>
+
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <label style={styles.checkboxRow}>
             <input

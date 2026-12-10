@@ -66,6 +66,9 @@ export type NodeVisualStyle = {
   // 「位置限定（端以外）」のNodeAttribute.note（未設定ならnull）。専用バッジ（「所」の文字）で
   // 示し、バッジのツールチップに具体的な場所（例:「画面中央限定」）を表示する
   positionLimitedNote: string | null;
+  // 「入れ替え」が付いているかどうか。専用バッジ（「替」の文字）で示す
+  // （2026-11-05ユーザー要望：ヒットすると攻撃側と防御側の位置が入れ替わる技を表現したい）
+  hasPositionSwap: boolean;
 };
 
 const BODY_COLOR_PRIORITY: NodeAttributeType[] = ['guard', 'whiff', 'situational'];
@@ -114,6 +117,7 @@ export function resolveNodeVisualStyle(moveName: string, attributes: NodeAttribu
     hasComboEnd: types.has('comboEnd'),
     hasCornerLimited: types.has('cornerLimited'),
     positionLimitedNote: positionLimitedAttr ? positionLimitedAttr.note : null,
+    hasPositionSwap: types.has('positionSwap'),
   };
 }
 
@@ -154,6 +158,7 @@ export function countCornerFolds(attributes: NodeAttribute[]): number {
   let count = 0;
   if (types.has('comboEnd')) count += 1;
   if (types.has('cornerLimited') || types.has('positionLimited')) count += 1;
+  if (types.has('positionSwap')) count += 1;
   if (types.has('delay')) count += 1;
   return count;
 }

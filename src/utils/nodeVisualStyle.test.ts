@@ -25,6 +25,7 @@ describe('resolveNodeVisualStyle', () => {
       hasComboEnd: false,
       hasCornerLimited: false,
       positionLimitedNote: null,
+      hasPositionSwap: false,
     });
   });
 
