@@ -16,7 +16,6 @@ import { PencilIcon } from '../components/icons/PencilIcon';
 import { SideDrawerPanel } from '../components/combo/SideDrawerPanel';
 import { ComboRankingList } from '../components/combo/ComboRankingList';
 import { OkizemeTreeView } from '../components/okizeme/OkizemeTreeView';
-import { ConfirmDialog } from '../components/ConfirmDialog';
 import { hasGuestSeenTutorial } from '../utils/guestTutorialSession';
 import type { ComboTree, MoveNode } from '../types';
 import { resolveBorderColorKind, NODE_LINE_COLOR_VAR } from '../utils/nodeVisualStyle';
@@ -105,7 +104,6 @@ export function ComboTreePage() {
   const selectCharacter = useAppStore((state) => state.selectCharacter);
   const hasSeenTutorialIntro = useAppStore((state) => state.hasSeenTutorialIntro);
   const markTutorialIntroSeen = useAppStore((state) => state.markTutorialIntroSeen);
-  const resetTutorial = useAppStore((state) => state.resetTutorial);
   const collapsedNodeIds = useAppStore((state) => state.collapsedNodeIds);
   const toggleNodeExpanded = useAppStore((state) => state.toggleNodeExpanded);
   const selectedNodeId = useAppStore((state) => state.selectedNodeId);
@@ -235,8 +233,12 @@ export function ComboTreePage() {
   // 誘導ガイドを強制するのは「まだ一度も最後まで見ていない」時だけにする。ログイン済み
   // アカウントはstore側(hasSeenTutorialIntro、localStorageへ永続化)、ゲストはタブを
   // 閉じるまでのsessionStorage(guestTutorialSession.ts)で判定を分ける
-  // （2026-08-31ユーザー指定）。「チュートリアル」ボタンからの再挑戦は、この初期値に
-  // 頼らずhandleRestartTutorialConfirmで直接ステップを'intro'へ戻す
+  // （2026-08-31ユーザー指定）。「もう一度行う」はキャラクター選択画面の「使い方ガイド」
+  // カードから行う（CharacterSelectPage.tsx参照。resetTutorial()で既視フラグを解除した
+  // 上でこのページへ新規に遷移してくるため、この初期値計算だけで'intro'へ戻る。
+  // 2026-11-05ユーザー要望：チュートリアルの再挑戦導線はコンボ画面ではなくキャラクター
+  // 選択画面だけに置くべき、という指摘を受けてこのページからは「チュートリアル」
+  // ボタン自体を削除した）
   const alreadySeenTutorial = isGuest ? hasGuestSeenTutorial() : hasSeenTutorialIntro;
   const [tutorialGuideStep, setTutorialGuideStep] = useState<TutorialGuideStep>(() =>
     character?.id === TUTORIAL_CHARACTER_ID && !alreadySeenTutorial ? 'intro' : 'done',
@@ -253,20 +255,6 @@ export function ComboTreePage() {
       markTutorialIntroSeen();
     }
   }, [character?.id, tutorialGuideStep, markTutorialIntroSeen]);
-
-  // 「チュートリアル」ボタン（誘導ガイドをもう一度行う）の確認ダイアログ
-  const [isTutorialResetConfirmOpen, setIsTutorialResetConfirmOpen] = useState(false);
-  const handleConfirmTutorialRestart = () => {
-    resetTutorial();
-    selectCharacter(TUTORIAL_CHARACTER_ID);
-    // character切り替えではComboTreePage自体は再マウントされないため、誘導ガイド関連の
-    // ローカルstateはここで明示的にリセットしないと'done'のまま固まってしまう
-    setTutorialGuideStep('intro');
-    setIsDrawerOpen(false);
-    setClosingMessagePage(1);
-    setIsClosingMessageDismissed(false);
-    setIsTutorialResetConfirmOpen(false);
-  };
 
   // ⑤完了後の締めの説明（「グループ化や一覧表示など...」）を、'intro'と同じ中央ポップアップで
   // 一度だけ見せる。実際の操作場所（グループ展開）に近い画面中央付近で説明すべき、閉じても
@@ -372,7 +360,8 @@ export function ComboTreePage() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(() => trees.length === 0);
 
   // ──「コンボ」か「置き攻め」か。キャラクター単位のデータセット切り替え（既存の
-  // treeViewMode「コンボ／グループ／一覧」タブとは別軸で、置き攻めはコンボ木とは
+  // treeViewMode「コンボ／グループ」タブ＋単独の「コンボデータ一覧」ボタンとは別軸で、
+  // 置き攻めはコンボ木とは
   // 独立した森(Character.okizemeTrees)を持つため、comboTreesの表示モードではなく
   // データセットそのものを切り替える。2026-10-09ユーザー要望）
   const [libraryMode, setLibraryMode] = useState<'combo' | 'okizeme'>('combo');
@@ -780,29 +769,10 @@ export function ComboTreePage() {
           secondRowRightSlot={
             <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <ViewModeTabs mode={treeViewMode} onChange={handleTreeViewModeChange} />
-              <ZoomBar zoom={zoom} onChange={setZoom} />
-              <button
-                type="button"
-                onClick={() => setIsTutorialResetConfirmOpen(true)}
-                title="使い方ガイドをもう一度行う"
-                style={{
-                  height: 28,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  borderRadius: 9,
-                  border: '1px solid var(--accent-green-border)',
-                  background: 'var(--accent-green-bg)',
-                  color: 'var(--accent-green-text)',
-                  padding: '0 9px',
-                  fontSize: 11,
-                  fontWeight: 900,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                📘 チュートリアル
-              </button>
+              <ComboDataListButton
+                active={treeViewMode === 'list'}
+                onClick={() => handleTreeViewModeChange('list')}
+              />
               <DrawerToggleButton isOpen={isDrawerOpen} onToggle={() => setIsDrawerOpen((open) => !open)} />
             </div>
           }
@@ -815,6 +785,7 @@ export function ComboTreePage() {
           zoom={zoom}
           isDrawerOpen={isDrawerOpen}
         />
+        <FloatingZoomBar zoom={zoom} onChange={setZoom} />
       </div>
     );
   }
@@ -831,7 +802,7 @@ export function ComboTreePage() {
               : `${character.name} のコンボ評価一覧`
         }
         character={character}
-        // 「コンボ/置き攻め」の切り替えは、コンボ/グループ/一覧タブの「グループ」を選んだ時だけ
+        // 「コンボ/置き攻め」の切り替えは、コンボ/グループタブの「グループ」を選んだ時だけ
         // 1行目（パッチノート等と同じ高さ）に現れるようにする。最初から常に出しておく必要は
         // ない、というユーザー指摘（2026-10-09）を受けての配置
         rightSlot={
@@ -840,32 +811,10 @@ export function ComboTreePage() {
         secondRowRightSlot={
           <div style={{ position: 'relative', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <ViewModeTabs mode={treeViewMode} onChange={handleTreeViewModeChange} />
-            <ZoomBar zoom={zoom} onChange={setZoom} />
-            {/* 使い方ガイドをもう一度行うためのボタン。ゲストを除きアカウント単位で
-                初回だけ自動的に誘導が始まり、以降はここから手動で再挑戦する
-                （2026-08-31ユーザー指定） */}
-            <button
-              type="button"
-              onClick={() => setIsTutorialResetConfirmOpen(true)}
-              title="使い方ガイドをもう一度行う"
-              style={{
-                height: 28,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                borderRadius: 9,
-                border: '1px solid var(--accent-green-border)',
-                background: 'var(--accent-green-bg)',
-                color: 'var(--accent-green-text)',
-                padding: '0 9px',
-                fontSize: 11,
-                fontWeight: 900,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              📘 チュートリアル
-            </button>
+            <ComboDataListButton
+              active={treeViewMode === 'list'}
+              onClick={() => handleTreeViewModeChange('list')}
+            />
 
             <button
               type="button"
@@ -1342,14 +1291,6 @@ export function ComboTreePage() {
           onFormulaOpened={() => setTutorialGuideStep('expandGroup')}
         />
 
-        <ConfirmDialog
-          isOpen={isTutorialResetConfirmOpen}
-          title="チュートリアルをもう一度行いますか？"
-          message="あなたがこのページにて作成したものはリセットされます。"
-          onConfirm={handleConfirmTutorialRestart}
-          onCancel={() => setIsTutorialResetConfirmOpen(false)}
-        />
-
         {/* ガイド開始前の導入。手順だけでなく「このツールが何をするものか」を先に一言説明する
             （2026-08-30ユーザー要望）。「はじめる」を押すと①ドロワーを開く誘導へ進む */}
         {character.id === TUTORIAL_CHARACTER_ID && tutorialGuideStep === 'intro' && (
@@ -1518,6 +1459,7 @@ export function ComboTreePage() {
       </div>
 
       <NodeDragGhost />
+      <FloatingZoomBar zoom={zoom} onChange={setZoom} />
     </div>
   );
 }
@@ -1762,6 +1704,28 @@ function ReorderButton({
 }
 
 // ────────────────────────────────────────────────────────────
+// ズームバーをキャンバスの右下に常時浮かせて表示する。ヘッダーのタブ/メニューとは
+// 性質が違う「キャンバス自体の操作」のため、GoogleマップやFigmaのようにキャンバスの
+// 手前に常時浮かぶ位置へ移した（2026-11-01ユーザー指摘：ヘッダーに置くのは中途半端で、
+// 木より手前に常に見えている右下あたりの方が自然）。position:fixedなので、キャンバスを
+// スクロール/パンしても画面上の位置は動かない
+// ────────────────────────────────────────────────────────────
+
+function FloatingZoomBar({
+  zoom,
+  onChange,
+}: {
+  zoom: number;
+  onChange: (zoom: number) => void;
+}) {
+  return (
+    <div style={{ position: 'fixed', bottom: 16, right: 16, zIndex: 40, filter: 'drop-shadow(0 6px 16px rgba(0, 0, 0, 0.35))' }}>
+      <ZoomBar zoom={zoom} onChange={onChange} />
+    </div>
+  );
+}
+
+// ────────────────────────────────────────────────────────────
 // 画面比率（ズーム）バー
 // ────────────────────────────────────────────────────────────
 
@@ -1941,8 +1905,35 @@ function ViewModeTabs({
     >
       <ViewModeTabButton label="コンボ" active={mode === 'combo'} onClick={() => onChange('combo')} />
       <ViewModeTabButton label="グループ" active={mode === 'group'} onClick={() => onChange('group')} />
-      <ViewModeTabButton label="一覧" active={mode === 'list'} onClick={() => onChange('list')} />
     </div>
+  );
+}
+
+// 「一覧」（実体はダメージ・ゲージ等のコンボ評価データの集計表）は、木の表示モードとは
+// 性質が違う別画面のため、上のコンボ/グループの2択タブからは外し、見ただけで中身が
+// 分かる単独ボタンにした（2026-11-05ユーザー指摘：ホバー説明に頼らず、名称自体で
+// 分かりやすくするべき。「ダメージ一覧」ではなくゲージ等も扱うため「コンボデータ一覧」とする）
+function ComboDataListButton({ active, onClick }: { active: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={active ? 'btn-primary' : 'btn-ghost'}
+      style={{
+        height: 28,
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 5,
+        borderRadius: 9,
+        padding: '0 9px',
+        fontSize: 11,
+        fontWeight: 900,
+        cursor: 'pointer',
+        whiteSpace: 'nowrap',
+      }}
+    >
+      📊 コンボデータ一覧
+    </button>
   );
 }
 

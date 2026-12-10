@@ -12,7 +12,7 @@ import { getStoredFileHandle, setStoredFileHandle } from '../utils/fileHandleSto
 import { downloadJson } from '../utils/downloadJson';
 import { canEditComboShowcaseLocally, canEditMoveStatsLocally } from '../utils/localEditAccess';
 import PatchNotesModal from './patchNotes/PatchNotesModal';
-import { NicknameDisplay } from './NicknameDisplay';
+import { NicknameDisplay, type NicknameDisplayHandle } from './NicknameDisplay';
 
 const isFileSystemAccessSupported =
   typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function';
@@ -89,6 +89,14 @@ export default function Header({
   const [isBackupMenuOpen, setIsBackupMenuOpen] = useState(false);
   const [backupMenuPosition, setBackupMenuPosition] = useState({ top: 0, right: 0 });
   const backupButtonRef = useRef<HTMLButtonElement>(null);
+  // ログアウトは1セッションに1回あるかないかの操作のため、パッチノート／バックアップと
+  // 同列の常時表示ボタンにはせず、ニックネーム表示の隣の小さなアカウントメニューに
+  // まとめた（2026-11-01ユーザー指摘：使用頻度が高くないのに右側のボタン列に
+  // 常に陣取っているのは違和感がある）
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
+  const [accountMenuPosition, setAccountMenuPosition] = useState({ top: 0, left: 0 });
+  const accountButtonRef = useRef<HTMLButtonElement>(null);
+  const nicknameDisplayRef = useRef<NicknameDisplayHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const moveStatsFileInputRef = useRef<HTMLInputElement>(null);
   // キャラごとにファイルハンドルをキャッシュする（単一のrefだと、Headerを
@@ -104,6 +112,14 @@ export default function Header({
       });
     }
     setIsBackupMenuOpen((open) => !open);
+  };
+
+  const handleAccountButtonClick = () => {
+    const rect = accountButtonRef.current?.getBoundingClientRect();
+    if (rect) {
+      setAccountMenuPosition({ top: rect.bottom + 6, left: rect.left });
+    }
+    setIsAccountMenuOpen((open) => !open);
   };
 
   const handleExport = () => {
@@ -313,7 +329,60 @@ export default function Header({
 
             <div style={styles.divider} />
 
-            <NicknameDisplay showDivider={false} />
+            <NicknameDisplay ref={nicknameDisplayRef} showDivider={false} />
+
+            <div style={styles.backupMenuWrapper}>
+              <button
+                ref={accountButtonRef}
+                type="button"
+                style={styles.accountMenuButton}
+                onClick={handleAccountButtonClick}
+                title="アカウントメニュー"
+                aria-haspopup="menu"
+                aria-expanded={isAccountMenuOpen}
+              >
+                👤
+              </button>
+
+              {isAccountMenuOpen && (
+                <>
+                  <div style={styles.backupMenuOverlay} onClick={() => setIsAccountMenuOpen(false)} />
+                  <div
+                    style={{
+                      ...styles.backupMenu,
+                      top: accountMenuPosition.top,
+                      left: accountMenuPosition.left,
+                    }}
+                    role="menu"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      style={styles.backupMenuItem}
+                      onClick={() => {
+                        setIsAccountMenuOpen(false);
+                        nicknameDisplayRef.current?.startEditing();
+                      }}
+                    >
+                      <span>✏️</span>
+                      <span>ニックネームを変更</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      style={styles.backupMenuItem}
+                      onClick={() => {
+                        setIsAccountMenuOpen(false);
+                        void logout();
+                      }}
+                    >
+                      <span>🚪</span>
+                      <span>ログアウト</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
 
             {isGuest && <span style={styles.guestBadge}>閲覧専用</span>}
           </div>
@@ -471,18 +540,6 @@ export default function Header({
                 />
               </div>
             )}
-
-            <button
-              type="button"
-              style={styles.logoutButton}
-              onClick={() => {
-                void logout();
-              }}
-              title="ログアウト"
-            >
-              <span>🚪</span>
-              <span style={styles.compactButtonText}>ログアウト</span>
-            </button>
 
             {trailingSlot}
           </div>
@@ -653,21 +710,19 @@ const styles: Record<string, CSSProperties> = {
     cursor: 'pointer',
     whiteSpace: 'nowrap',
   },
-  logoutButton: {
+  accountMenuButton: {
+    width: 32,
     height: 32,
     flexShrink: 0,
     display: 'inline-flex',
     alignItems: 'center',
-    gap: 6,
-    borderRadius: 11,
-    border: '1px solid var(--accent-rose-border)',
-    background: 'var(--accent-rose-bg)',
-    color: 'var(--accent-rose-text)',
-    padding: '0 9px',
-    fontSize: 12,
-    fontWeight: 900,
+    justifyContent: 'center',
+    borderRadius: '50%',
+    border: '2px solid var(--accent-blue-border)',
+    background: 'var(--accent-blue-bg)',
+    fontSize: 15,
+    lineHeight: 1,
     cursor: 'pointer',
-    whiteSpace: 'nowrap',
   },
   backupMenuOverlay: {
     position: 'fixed',

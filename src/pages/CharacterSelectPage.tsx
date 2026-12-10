@@ -55,8 +55,21 @@ export function CharacterSelectPage() {
   const tutorialCharacter = allCharacters.find((character) => character.id === TUTORIAL_CHARACTER_ID);
   const characters = allCharacters.filter((character) => character.id !== TUTORIAL_CHARACTER_ID);
   const selectCharacter = useAppStore((state) => state.selectCharacter);
+  const resetTutorial = useAppStore((state) => state.resetTutorial);
   const openMoveStatsEditor = useAppStore((state) => state.openMoveStatsEditor);
   const isGuest = useAppStore((state) => state.isGuest);
+
+  // チュートリアル再挑戦の導線はこのページの「使い方ガイド」カードだけに統一する
+  // （2026-11-05ユーザー要望：コンボ画面側に「チュートリアル」ボタンを置くべきではない）。
+  // 既視フラグを解除してコンボ画面へ新規に遷移することで、ComboTreePage側の
+  // 初期化ロジック（tutorialGuideStepの初期値計算）がそのまま'intro'から始めてくれる。
+  // カードのtitleで「内容は次に開いた時に元へ戻ります」と事前に案内しているため、
+  // 確認ダイアログは挟まない
+  const handleOpenTutorial = () => {
+    if (!tutorialCharacter) return;
+    resetTutorial();
+    selectCharacter(tutorialCharacter.id);
+  };
   const { containerRef, columns, cellSize } = useSquareGridFit(characters.length, GRID_GAP);
   const rows = Math.ceil(characters.length / columns);
 
@@ -95,7 +108,7 @@ export function CharacterSelectPage() {
         {tutorialCharacter && !showTutorialSpotlight && (
           <button
             type="button"
-            onClick={() => selectCharacter(tutorialCharacter.id)}
+            onClick={handleOpenTutorial}
             title="使い方をチュートリアルで見る（自由に編集できます。内容は次に開いた時に元へ戻ります）"
             style={{ ...styles.tutorialCard, ...styles.tutorialCardPositioned }}
           >
@@ -121,7 +134,7 @@ export function CharacterSelectPage() {
               </div>
               <button
                 type="button"
-                onClick={() => selectCharacter(tutorialCharacter.id)}
+                onClick={handleOpenTutorial}
                 title="使い方をチュートリアルで見る（自由に編集できます。内容は次に開いた時に元へ戻ります）"
                 style={styles.tutorialCard}
               >

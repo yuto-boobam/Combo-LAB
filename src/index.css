@@ -15,7 +15,10 @@
 
   --text-primary:   #fafafa;
   --text-secondary: #a1a1aa;
-  --text-muted:     #52525b;
+  /* 以前は#52525b（zinc-600）で、背景(#09090b)に対して薄すぎて読みにくかったため、
+     1段階明るいzinc-500へ変更（2026-11-01ユーザー指摘：「現在位置」や「（自動派生）」
+     等の薄い文字が薄すぎる。text-secondaryとの濃淡差は保ったまま底上げする） */
+  --text-muted:     #71717a;
 
   --accent:      #3b82f6;
   --accent-hover:#2563eb;
