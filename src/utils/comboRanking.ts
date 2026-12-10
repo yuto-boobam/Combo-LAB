@@ -162,6 +162,7 @@ export function collectComboEndingSummaries(
             const saGaugeGain = calculateBranchSaGaugeChange(
               characterId,
               moveStatsDatabase,
+              moveList,
               tree.root,
               node.id,
               option,
@@ -214,7 +215,13 @@ export function collectComboEndingSummaries(
               whatIfRoot,
               node.id,
             );
-            const saGaugeGain = calculateBranchSaGaugeChange(characterId, moveStatsDatabase, whatIfRoot, node.id);
+            const saGaugeGain = calculateBranchSaGaugeChange(
+              characterId,
+              moveStatsDatabase,
+              moveList,
+              whatIfRoot,
+              node.id,
+            );
 
             summaries.push({
               key: `${node.id}::${index}`,
@@ -264,6 +271,7 @@ export function collectComboEndingSummaries(
               const optionSaGaugeGain = calculateBranchSaGaugeChange(
                 characterId,
                 moveStatsDatabase,
+                moveList,
                 whatIfRoot,
                 node.id,
                 option,

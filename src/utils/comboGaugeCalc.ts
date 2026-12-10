@@ -273,6 +273,29 @@ function findMoveForNode(node: MoveNode, moveList: MoveDefinition[]): MoveDefini
 }
 
 /**
+ * 「直前の技の直後にしか出せない」制約(requiredPrecedingMoveName)を持つ技の一部は、
+ * 直前の技自体は実際には別ヒットとして数えるべきでない「経由のためだけの技」
+ * （例: マノンのメダル切り替え等）のことがある。そういう技にはMoveDefinition.
+ * excludesPrecedingMoveFromDamageを付けてもらい、その技がpath上に見つかった場合、
+ * 直前のノード（インデックスで1つ前）をダメージ・ゲージ計算から自動的に除外する
+ * （空振り属性の手動付与に頼らない。木の上で実際に親子関係になっている以上、
+ * MoveNamePicker.tsx側で配置時にrequiredPrecedingMoveName/Strengthの制約は既に
+ * 満たされている前提でよいため、ここで強度までは検証し直さない。
+ * 2026-11-01ユーザー要望）
+ */
+function precedingExclusionIndexSet(path: MoveNode[], moveList: MoveDefinition[]): Set<number> {
+  const excluded = new Set<number>();
+  path.forEach((node, index) => {
+    if (index === 0) return;
+    const move = findMoveForNode(node, moveList);
+    if (move?.requiredPrecedingMoveName && move.excludesPrecedingMoveFromDamage) {
+      excluded.add(index - 1);
+    }
+  });
+  return excluded;
+}
+
+/**
  * その技が使っているLv.の範囲(最小〜最大)を求める。強度ごとの一覧(specialVariantsByStrength)・
  * フラットな一覧(specialVariantOptions、strengthMode==='level'な技用)の両方から集める。
  * イングリッドのビームのように、最小Lv.は通常版でしか存在せず、最大Lv.はOD版でしか
@@ -441,6 +464,7 @@ function baseMoveName(node: MoveNode): string {
 function buildSaGaugeSteps(
   characterId: string,
   moveStatsDatabase: MoveStatsDatabase,
+  moveList: MoveDefinition[],
   path: MoveNode[],
 ): GaugeStep[] | null {
   const characterStats = moveStatsDatabase[characterId];
@@ -448,14 +472,17 @@ function buildSaGaugeSteps(
 
   const steps: GaugeStep[] = [];
   let hasAnyData = false;
+  const precedingExclusion = precedingExclusionIndexSet(path, moveList);
 
   path.forEach((node, index) => {
     // 空振り/ガードは実際にヒットしていないため、technique側にSAゲージ回収量が
     // 登録されていても加算しない（damage側のbuildFlatDamageHits・Dゲージ側の
     // buildDGaugeContributionsと同じ扱い。2026-09-29ユーザー指摘：派生技に派生する前に
-    // 空振り扱いで止めた技のSAゲージが誤加算されていた）
+    // 空振り扱いで止めた技のSAゲージが誤加算されていた）。派生のためだけに経由した技
+    // （自動判定。precedingExclusionIndexSet参照）も同じ扱いにする
     if (
-      node.attributes.some((attribute) => attribute.type === 'whiff' || attribute.type === 'guard')
+      node.attributes.some((attribute) => attribute.type === 'whiff' || attribute.type === 'guard') ||
+      precedingExclusion.has(index)
     ) {
       steps.push({ label: node.moveName, value: 0 });
       return;
@@ -477,6 +504,7 @@ function buildSaGaugeSteps(
 export function calculateBranchSaGaugeChange(
   characterId: string,
   moveStatsDatabase: MoveStatsDatabase,
+  moveList: MoveDefinition[],
   root: MoveNode,
   targetNodeId: string,
   finishingMove: FinishingMoveSelection | null = null,
@@ -485,7 +513,7 @@ export function calculateBranchSaGaugeChange(
   const path = resolvePath(rawPath, finishingMove);
   if (!path) return null;
 
-  const steps = buildSaGaugeSteps(characterId, moveStatsDatabase, path);
+  const steps = buildSaGaugeSteps(characterId, moveStatsDatabase, moveList, path);
   if (!steps) return null;
 
   return steps.reduce((sum, step) => sum + step.value, 0);
@@ -498,6 +526,7 @@ export function calculateBranchSaGaugeChange(
 export function calculateBranchSaGaugeBreakdown(
   characterId: string,
   moveStatsDatabase: MoveStatsDatabase,
+  moveList: MoveDefinition[],
   root: MoveNode,
   targetNodeId: string,
   finishingMove: FinishingMoveSelection | null = null,
@@ -506,7 +535,7 @@ export function calculateBranchSaGaugeBreakdown(
   const path = resolvePath(rawPath, finishingMove);
   if (!path) return null;
 
-  const steps = buildSaGaugeSteps(characterId, moveStatsDatabase, path);
+  const steps = buildSaGaugeSteps(characterId, moveStatsDatabase, moveList, path);
   if (!steps) return null;
 
   return { steps, total: steps.reduce((sum, step) => sum + step.value, 0) };
@@ -632,6 +661,7 @@ function buildDGaugeContributions(
   let inRush = false;
   const contributions: GaugeStep[] = [];
   let firstConsumptionIndex: number | null = null;
+  const precedingExclusion = precedingExclusionIndexSet(path, moveList);
 
   path.forEach((node, index) => {
     const isTargetNode = index === path.length - 1;
@@ -656,6 +686,11 @@ function buildDGaugeContributions(
     }
     if (node.attributes.some((attribute) => attribute.type === 'guard')) {
       contributions.push({ label: node.moveName, value: 0, isConsuming: isConsumingNode }); // ガード回復量は未実装
+      return;
+    }
+    if (precedingExclusion.has(index)) {
+      // 派生のためだけに経由した技（自動判定。precedingExclusionIndexSet参照）
+      contributions.push({ label: node.moveName, value: 0, isConsuming: isConsumingNode });
       return;
     }
 
@@ -865,11 +900,13 @@ function buildFlatDamageHits(
   const flatHits: FlatDamageHit[] = [];
   let rushTriggerPosition: number | null = null;
   let hasAnyData = false;
+  const precedingExclusion = precedingExclusionIndexSet(path, moveList);
 
   path.forEach((node, index) => {
     const isTargetNode = index === path.length - 1;
     if (node.attributes.some((attribute) => attribute.type === 'whiff')) return;
     if (node.attributes.some((attribute) => attribute.type === 'guard')) return; // ガードはダメージ0
+    if (precedingExclusion.has(index)) return; // 派生のためだけに経由した技（自動判定）
 
     const stats = characterStats[lookupMoveName(node, isTargetNode)];
     const isSuperArt = moveList.some(

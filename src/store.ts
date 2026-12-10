@@ -105,7 +105,7 @@ const VALID_MOVE_CATEGORIES: MoveCategory[] = [
 
 const VALID_MOVE_STRENGTHS: MoveStrength[] = ['弱', '中', '強', 'OD'];
 
-const VALID_SPECIAL_MOVE_STRENGTH_MODES: SpecialMoveStrengthMode[] = ['none', 'normalOd', 'level'];
+const VALID_SPECIAL_MOVE_STRENGTH_MODES: SpecialMoveStrengthMode[] = ['none', 'normalOd', 'level', 'fixed'];
 
 /**
  * 2026-08-30に`startingMoveName: string | null`を`startingMoveNames: string[] | null`へ
@@ -371,6 +371,15 @@ function normalizeMoveDefinition(move: Partial<MoveDefinition>): MoveDefinition 
       : (move as { hasFlatVariants?: boolean }).hasFlatVariants === true
         ? 'level'
         : undefined,
+    fixedStrength: VALID_MOVE_STRENGTHS.includes(move.fixedStrength as MoveStrength)
+      ? (move.fixedStrength as MoveStrength)
+      : undefined,
+    requiredPrecedingMoveStrength: VALID_MOVE_STRENGTHS.includes(
+      move.requiredPrecedingMoveStrength as MoveStrength,
+    )
+      ? (move.requiredPrecedingMoveStrength as MoveStrength)
+      : undefined,
+    excludesPrecedingMoveFromDamage: move.excludesPrecedingMoveFromDamage === true ? true : undefined,
   };
 }
 
@@ -771,12 +780,19 @@ export type AppState = {
   /**
    * 必殺技の強度モードを編集する。undefined = 従来通り弱/中/強/ODの4強度、
    * 'none' = 強度が存在しない、'normalOd' = 無印/ODの2強度のみ、
-   * 'level' = 強度ではなくspecialVariantOptionsのレベル一覧から直接選ばせる（旧hasFlatVariants）
+   * 'level' = 強度ではなくspecialVariantOptionsのレベル一覧から直接選ばせる（旧hasFlatVariants）、
+   * 'fixed' = 弱/中/強/ODのうち1つでしか出せない技（どの強度かはfixedStrength側で持つ）
    */
   setMoveDefinitionStrengthMode: (
     characterId: string,
     moveId: string,
     strengthMode: SpecialMoveStrengthMode | undefined,
+  ) => void;
+  /** strengthMode==='fixed'の技が実際に出せる唯一の強度を編集する */
+  setMoveDefinitionFixedStrength: (
+    characterId: string,
+    moveId: string,
+    fixedStrength: MoveStrength | undefined,
   ) => void;
   /**
    * 必殺技が「特定の技の直後にしか出せない派生技」かどうかの基点となる技名を編集する
@@ -787,6 +803,25 @@ export type AppState = {
     characterId: string,
     moveId: string,
     requiredPrecedingMoveName: string | undefined,
+  ) => void;
+  /**
+   * requiredPrecedingMoveNameと併用する、直前の技に求める強度（弱/中/強/OD）を編集する。
+   * undefinedで強度を問わない従来通りに戻す（types.tsのMoveDefinition.requiredPrecedingMoveStrength参照）
+   */
+  setMoveDefinitionRequiredPrecedingMoveStrength: (
+    characterId: string,
+    moveId: string,
+    requiredPrecedingMoveStrength: MoveStrength | undefined,
+  ) => void;
+  /**
+   * requiredPrecedingMoveNameと併用する、「直前の技は派生のためだけに経由する技（実戦では
+   * 別ヒットとして数えない）」かどうかを編集する。trueの間、ダメージ・ゲージの自動計算は
+   * 直前ノードぶんを自動的に除外する（types.tsのMoveDefinition.excludesPrecedingMoveFromDamage参照）
+   */
+  setMoveDefinitionExcludesPrecedingMoveFromDamage: (
+    characterId: string,
+    moveId: string,
+    excludesPrecedingMoveFromDamage: boolean,
   ) => void;
 
   // コンボ木（1キャラにつき複数持てる。始動技ごとに1本）
@@ -1386,6 +1421,60 @@ export const useAppStore = create<AppState>()(
                   ...character,
                   moveList: character.moveList.map((move) =>
                     move.id === moveId ? { ...move, strengthMode } : move,
+                  ),
+                  updatedAt: new Date().toISOString(),
+                }
+              : character,
+          ),
+        }));
+      },
+
+      setMoveDefinitionRequiredPrecedingMoveStrength: (characterId, moveId, requiredPrecedingMoveStrength) => {
+        set((state) => ({
+          characters: state.characters.map((character) =>
+            character.id === characterId
+              ? {
+                  ...character,
+                  moveList: character.moveList.map((move) =>
+                    move.id === moveId ? { ...move, requiredPrecedingMoveStrength } : move,
+                  ),
+                  updatedAt: new Date().toISOString(),
+                }
+              : character,
+          ),
+        }));
+      },
+
+      setMoveDefinitionExcludesPrecedingMoveFromDamage: (
+        characterId,
+        moveId,
+        excludesPrecedingMoveFromDamage,
+      ) => {
+        set((state) => ({
+          characters: state.characters.map((character) =>
+            character.id === characterId
+              ? {
+                  ...character,
+                  moveList: character.moveList.map((move) =>
+                    move.id === moveId
+                      ? { ...move, excludesPrecedingMoveFromDamage: excludesPrecedingMoveFromDamage || undefined }
+                      : move,
+                  ),
+                  updatedAt: new Date().toISOString(),
+                }
+              : character,
+          ),
+        }));
+      },
+
+      setMoveDefinitionFixedStrength: (characterId, moveId, fixedStrength) => {
+        set((state) => ({
+          characters: state.characters.map((character) =>
+            character.id === characterId
+              ? {
+                  ...character,
+                  moveList: character.moveList.map((move) =>
+                    move.id === moveId ? { ...move, fixedStrength } : move,
                   ),
                   updatedAt: new Date().toISOString(),
                 }

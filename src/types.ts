@@ -23,7 +23,7 @@ export type MoveCategory = 'normal' | 'air' | 'unique' | 'special' | 'superArt' 
 export type MoveStrength = '弱' | '中' | '強' | 'OD';
 
 /** 必殺技の強度モード（MoveDefinition.strengthMode参照）。未設定なら弱/中/強/ODの4強度 */
-export type SpecialMoveStrengthMode = 'none' | 'normalOd' | 'level';
+export type SpecialMoveStrengthMode = 'none' | 'normalOd' | 'level' | 'fixed';
 
 /** キャラごとの技候補（サイドドロワーの「技」選択欄に並ぶ）。unique/special/superArtのみで使用 */
 export type MoveDefinition = {
@@ -74,8 +74,17 @@ export type MoveDefinition = {
    *   確定する（例:「サンフレア(ビーム|Lv. 1)」。イングリッドのビーム系
    *   (チャージ→Lv.0〜3)のように、強度ボタンとLv.が実質無関係で「強度選択」という
    *   手順自体が不要な技向け。旧`hasFlatVariants: true`に相当）
+   * - 'fixed': 弱/中/強/ODのうち1つでしか出せない技（例: 強キックでしか出ない技）。
+   *   どの強度かはfixedStrengthで持つ。技名は`${fixedStrength}${技名}`のまま即確定する
+   *   （'none'と同様、存在しない強度を選択肢に出さないことで誤登録を防ぐ。
+   *   2026-10-28ユーザー要望）
    */
   strengthMode?: SpecialMoveStrengthMode;
+  /**
+   * strengthMode==='fixed'の技のみで使う。弱/中/強/ODのうち、その技が実際に出せる
+   * ただ1つの強度。技データ画面のコマンド表示（アイコンの色）にもそのまま使われる
+   */
+  fixedStrength?: MoveStrength;
   /**
    * 必殺技(special)のみで使う。「追加入力による追撃部分は別の技として扱われ、補正が
    * 別に乗る」ゲーム固有の仕様に対応するため、追撃部分は元の必殺技とは別のMoveDefinition
@@ -89,6 +98,25 @@ export type MoveDefinition = {
    * （2026-09-17ユーザー要望）
    */
   requiredPrecedingMoveName?: string;
+  /**
+   * requiredPrecedingMoveNameと併用。設定すると、直前の技の名前だけでなく強度
+   * （弱/中/強/OD）まで一致しないと選べなくなる（例:「OD息吹の震撼」はOD版の
+   * 「息吹の円筒」の直後にしか出せない、弱/中/強版の後では出せない、という制約）。
+   * 未設定＝従来通り強度は問わない（2026-10-29ユーザー要望）
+   */
+  requiredPrecedingMoveStrength?: MoveStrength;
+  /**
+   * requiredPrecedingMoveNameと併用。trueにすると、直前の技（制約で指定した技）は
+   * 実戦では別ヒットとして数えるべきでない「派生のためだけに経由する技」とみなし、
+   * コンボのダメージ・Dゲージ・SAゲージの自動計算から直前ノードぶんを自動的に除外する
+   * （マノンのメダル切り替えのように、直前の技自体は実際には当たっていない/経由用の技の
+   * 場合に使う。従来は直前ノードに「空振り」属性を手動で付ける必要があったが、
+   * 「どれが経由用か」は技の登録側で決まっているはずのため、手動の属性付与に頼らず
+   * 自動判定できるようにした。木の上で実際に親子関係になっている時点でrequiredPrecedingMoveName/
+   * Strengthの制約は満たされている前提のため、強度までは再検証しない）。
+   * 未設定＝従来通り直前ノードのダメージも通常通り加算する（2026-11-01ユーザー要望）
+   */
+  excludesPrecedingMoveFromDamage?: boolean;
 };
 
 // ── ノードの属性 ──────────────────────────────────────────────────────────

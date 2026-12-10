@@ -110,9 +110,9 @@ describe('calculateBranchSaGaugeChange', () => {
       },
     };
 
-    expect(calculateBranchSaGaugeChange('ryu', moveStatsDatabase, a, 'c')).toBe(1800);
-    expect(calculateBranchSaGaugeChange('ryu', moveStatsDatabase, a, 'b')).toBe(800);
-    expect(calculateBranchSaGaugeChange('ryu', moveStatsDatabase, a, 'a')).toBe(300);
+    expect(calculateBranchSaGaugeChange('ryu', moveStatsDatabase, [], a, 'c')).toBe(1800);
+    expect(calculateBranchSaGaugeChange('ryu', moveStatsDatabase, [], a, 'b')).toBe(800);
+    expect(calculateBranchSaGaugeChange('ryu', moveStatsDatabase, [], a, 'a')).toBe(300);
   });
 
   it('末尾がSAだと、消費量として登録された負の値が効いて合計がマイナスに振れる', () => {
@@ -126,7 +126,7 @@ describe('calculateBranchSaGaugeChange', () => {
       },
     };
 
-    expect(calculateBranchSaGaugeChange('ingrid', moveStatsDatabase, starter, 'sa')).toBe(-2000);
+    expect(calculateBranchSaGaugeChange('ingrid', moveStatsDatabase, [], starter, 'sa')).toBe(-2000);
   });
 
   it('複数ヒット技は全段ぶんのSAゲージ増減を合計する', () => {
@@ -141,12 +141,12 @@ describe('calculateBranchSaGaugeChange', () => {
       },
     };
 
-    expect(calculateBranchSaGaugeChange('ingrid', moveStatsDatabase, node, 'grow')).toBe(1500);
+    expect(calculateBranchSaGaugeChange('ingrid', moveStatsDatabase, [], node, 'grow')).toBe(1500);
   });
 
   it('技データが1件も登録されていない経路ではnullを返す', () => {
     const node = makeNode('a', '未登録の技');
-    expect(calculateBranchSaGaugeChange('ingrid', {}, node, 'a')).toBeNull();
+    expect(calculateBranchSaGaugeChange('ingrid', {}, [], node, 'a')).toBeNull();
   });
 
   it('経路の一部だけ技データが無くても、登録済みの分だけで合計する', () => {
@@ -157,12 +157,12 @@ describe('calculateBranchSaGaugeChange', () => {
       ryu: { '弱P': makeStats([makeHit({ saGaugeGain: 300 })]) },
     };
 
-    expect(calculateBranchSaGaugeChange('ryu', moveStatsDatabase, a, 'b')).toBe(300);
+    expect(calculateBranchSaGaugeChange('ryu', moveStatsDatabase, [], a, 'b')).toBe(300);
   });
 
   it('対象ノードが木の中に存在しなければnullを返す', () => {
     const a = makeNode('a', '弱P');
-    expect(calculateBranchSaGaugeChange('ryu', {}, a, '存在しないid')).toBeNull();
+    expect(calculateBranchSaGaugeChange('ryu', {}, [], a, '存在しないid')).toBeNull();
   });
 
   it('空振り属性のノードは、技データにSAゲージ回収量が登録されていても加算しない（派生技に派生する前に止めた技等）', () => {
@@ -179,7 +179,7 @@ describe('calculateBranchSaGaugeChange', () => {
       },
     };
 
-    expect(calculateBranchSaGaugeChange('manon', moveStatsDatabase, cancelled, 'derived')).toBe(500);
+    expect(calculateBranchSaGaugeChange('manon', moveStatsDatabase, [], cancelled, 'derived')).toBe(500);
   });
 });
 
@@ -592,6 +592,51 @@ describe('calculateBranchDGaugeMinimumRequired', () => {
 });
 
 describe('calculateBranchDamage', () => {
+  it('requiredPrecedingMoveName+excludesPrecedingMoveFromDamageが付いた技の直前ノードは、空振り属性を手動で付けなくても自動的にダメージ計算から除外される（マノンのメダル切り替え等）', () => {
+    const derived = makeNode('derived', 'グラン・フェッテ');
+    const cancelled = makeNode('cancelled', 'ランヴェルセ', { children: [derived] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      manon: {
+        'ランヴェルセ': makeStats([makeHit({ damage: 1000 })]),
+        'グラン・フェッテ': makeStats([makeHit({ damage: 500 })]),
+      },
+    };
+    const moveList: MoveDefinition[] = [
+      {
+        id: 'granfette',
+        name: 'グラン・フェッテ',
+        category: 'special',
+        requiredPrecedingMoveName: 'ランヴェルセ',
+        excludesPrecedingMoveFromDamage: true,
+      },
+    ];
+
+    expect(calculateBranchDamage('manon', moveStatsDatabase, moveList, cancelled, 'derived')).toBe(500);
+  });
+
+  it('requiredPrecedingMoveNameはあってもexcludesPrecedingMoveFromDamageが無ければ、直前ノードのダメージは通常通り加算される（追撃パターン等）', () => {
+    const derived = makeNode('derived', '追撃');
+    const base = makeNode('base', '大義の巨腕', { children: [derived] });
+
+    const moveStatsDatabase: MoveStatsDatabase = {
+      arjun: {
+        '大義の巨腕': makeStats([makeHit({ damage: 1000 })]),
+        '追撃': makeStats([makeHit({ damage: 500 })]),
+      },
+    };
+    const moveList: MoveDefinition[] = [
+      {
+        id: 'tsuigeki',
+        name: '追撃',
+        category: 'special',
+        requiredPrecedingMoveName: '大義の巨腕',
+      },
+    ];
+
+    expect(calculateBranchDamage('arjun', moveStatsDatabase, moveList, base, 'derived')).toBe(1500);
+  });
+
   it('実機確認済みの例を再現する: 始動補正20%の技→キャンセルラッシュ→無地の技 で3発目が68%換算になる', () => {
     const hitK = makeNode('hitK', '強K', { branchStats: makeBranchStats() });
     const rush = makeNode('rush', 'キャンセルラッシュ', { children: [hitK] });
@@ -1218,7 +1263,7 @@ describe('finishingMoveOptions（末端の直後、木にノードを追加せ�
     };
 
     expect(
-      calculateBranchSaGaugeChange('ryu', moveStatsDatabase, starter, 'after', {
+      calculateBranchSaGaugeChange('ryu', moveStatsDatabase, [], starter, 'after', {
         name: 'SA3',
         specialVariant: null,
       }),
@@ -1492,7 +1537,7 @@ describe('usesODによる参照キーの切り替え（OD版は同じLv.の別�
       },
     };
 
-    expect(calculateBranchSaGaugeChange('ingrid', moveStatsDatabase, starter, 'beam')).toBe(900);
+    expect(calculateBranchSaGaugeChange('ingrid', moveStatsDatabase, [], starter, 'beam')).toBe(900);
     expect(calculateBranchDGaugeChange('ingrid', moveStatsDatabase, BEAM_MOVE_LIST, starter, 'beam')).toBe(
       500,
     );
@@ -1695,9 +1740,9 @@ describe('node.hitIndices（複数ヒット技のうち実際に何段目が当�
     const onlyFirst = makeNode('n', '強K', { hitIndices: [1] });
     const onlySecond = makeNode('n', '強K', { hitIndices: [2] });
 
-    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, full, 'n')).toBe(500);
-    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, onlyFirst, 'n')).toBe(300);
-    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, onlySecond, 'n')).toBe(200);
+    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, [], full, 'n')).toBe(500);
+    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, [], onlyFirst, 'n')).toBe(300);
+    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, [], onlySecond, 'n')).toBe(200);
   });
 
   it('calculateBranchDGaugeChange: hitIndicesに[2, 3]を指定すると、4段技のうち中間の段だけを合計する', () => {
@@ -1742,9 +1787,9 @@ describe('node.hitIndices（複数ヒット技のうち実際に何段目が当�
     const outOfRange = makeNode('n', '強K', { hitIndices: [5] });
     const unset = makeNode('n', '強K');
 
-    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, allSelected, 'n')).toBe(500);
-    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, outOfRange, 'n')).toBe(500);
-    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, unset, 'n')).toBe(500);
+    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, [], allSelected, 'n')).toBe(500);
+    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, [], outOfRange, 'n')).toBe(500);
+    expect(calculateBranchSaGaugeChange('char', moveStatsDatabase, [], unset, 'n')).toBe(500);
   });
 });
 

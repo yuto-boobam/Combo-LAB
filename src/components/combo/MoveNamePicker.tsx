@@ -306,6 +306,9 @@ function getStrengthOptions(move: MoveDefinition): { label: string; prefix: stri
         { label: '無印', prefix: '' },
         { label: 'OD', prefix: 'OD' },
       ];
+    case 'fixed':
+      // fixedStrength未設定（登録途中）の間は選べる強度が無い＝未確定のまま
+      return move.fixedStrength ? [{ label: move.fixedStrength, prefix: move.fixedStrength }] : [];
     default:
       return SPECIAL_MOVE_STRENGTHS.map((strength) => ({ label: strength, prefix: strength }));
   }
@@ -347,19 +350,22 @@ function parseFlatSpecialMoveValue(value: string, moveName: string): { subLevel:
 
 /**
  * 解決済みの技名文字列（例:「強波動拳」「SA1(Lv. 1)」）が、movesの中のどのMoveDefinitionの
- * ものかを判定する（強度・特殊性能を問わず、素のMoveDefinition単位で照合する）。
- * requiredPrecedingMoveName（直前の技の制約）の判定に使う。該当が無ければnull
+ * ものか・何強度だったかを判定する（特殊性能は問わず、素のMoveDefinition単位で照合する）。
+ * requiredPrecedingMoveName/requiredPrecedingMoveStrength（直前の技の制約）の判定に使う。
+ * strengthはstrengthMode==='level'（強度という概念が無い技）ならnull、それ以外は
+ * プレフィックス文字列（''=無印/強度なし、'弱'/'中'/'強'/'OD'）。該当が無ければnull
  */
 function resolveMoveDefinitionForResolvedName(
   resolvedName: string,
   moves: MoveDefinition[],
-): MoveDefinition | null {
+): { move: MoveDefinition; strength: string | null } | null {
   for (const move of moves) {
     if (move.strengthMode === 'level') {
-      if (parseFlatSpecialMoveValue(resolvedName, move.name)) return move;
+      if (parseFlatSpecialMoveValue(resolvedName, move.name)) return { move, strength: null };
       continue;
     }
-    if (parseSpecialMoveValue(resolvedName, move)) return move;
+    const parsed = parseSpecialMoveValue(resolvedName, move);
+    if (parsed) return { move, strength: parsed.strength };
   }
   return null;
 }
@@ -393,8 +399,15 @@ function SpecialMoveGroupBody({
     (state) => state.setMoveDefinitionSpecialVariantOptions,
   );
   const setMoveDefinitionStrengthMode = useAppStore((state) => state.setMoveDefinitionStrengthMode);
+  const setMoveDefinitionFixedStrength = useAppStore((state) => state.setMoveDefinitionFixedStrength);
   const setMoveDefinitionRequiredPrecedingMoveName = useAppStore(
     (state) => state.setMoveDefinitionRequiredPrecedingMoveName,
+  );
+  const setMoveDefinitionRequiredPrecedingMoveStrength = useAppStore(
+    (state) => state.setMoveDefinitionRequiredPrecedingMoveStrength,
+  );
+  const setMoveDefinitionExcludesPrecedingMoveFromDamage = useAppStore(
+    (state) => state.setMoveDefinitionExcludesPrecedingMoveFromDamage,
   );
   const setMoveDefinitionFinishesComboOnSelect = useAppStore(
     (state) => state.setMoveDefinitionFinishesComboOnSelect,
@@ -440,13 +453,20 @@ function SpecialMoveGroupBody({
   // valueが今開いている技のものであれば、その強度・特殊性能の選択状態を復元する
   const pickingMoveMatch = pickingMove && parsedValue?.move.id === pickingMove.id ? parsedValue : null;
 
-  // 直前のノードの技名（precedingMoveName）がどのMoveDefinitionに該当するか（強度・特殊性能は
-  // 問わない）。「特定の技の直後にしか出せない派生技」（requiredPrecedingMoveName）の判定に使う
-  const precedingMove = precedingMoveName
+  // 直前のノードの技名（precedingMoveName）がどのMoveDefinition・何強度に該当するか
+  // （特殊性能は問わない）。「特定の技の直後にしか出せない派生技」
+  // （requiredPrecedingMoveName/requiredPrecedingMoveStrength）の判定に使う
+  const precedingMatch = precedingMoveName
     ? resolveMoveDefinitionForResolvedName(precedingMoveName, moves)
     : null;
-  const isBlockedByPrecedingMove = (move: MoveDefinition) =>
-    Boolean(move.requiredPrecedingMoveName) && move.requiredPrecedingMoveName !== precedingMove?.name;
+  const precedingMove = precedingMatch?.move ?? null;
+  const isBlockedByPrecedingMove = (move: MoveDefinition) => {
+    if (!move.requiredPrecedingMoveName) return false;
+    if (move.requiredPrecedingMoveName !== precedingMove?.name) return true;
+    // requiredPrecedingMoveStrength未設定なら強度は問わない（従来通り）
+    if (!move.requiredPrecedingMoveStrength) return false;
+    return move.requiredPrecedingMoveStrength !== precedingMatch?.strength;
+  };
 
   const handlePickMove = (move: MoveDefinition) => {
     if (isBlockedByPrecedingMove(move)) return;
@@ -458,6 +478,17 @@ function SpecialMoveGroupBody({
     // 一覧のピルを押した時点で即確定する（下のパネルは呼び名編集等のためだけに開く）
     if (!wasPicked && move.strengthMode === 'none') {
       onChange(move.name, move.shortName);
+      return;
+    }
+
+    // strengthMode==='fixed'（弱/中/強/ODのうち1つでしか出せない技）も同様に、
+    // 選べる強度が実質1つしかないため即確定する（fixedStrength未設定の間は
+    // 確定しようがないため、下のパネルを開いて設定を促す）
+    if (!wasPicked && move.strengthMode === 'fixed' && move.fixedStrength) {
+      onChange(
+        `${move.fixedStrength}${move.name}`,
+        move.shortName ? `${move.fixedStrength}${move.shortName}` : undefined,
+      );
       return;
     }
 
@@ -502,7 +533,7 @@ function SpecialMoveGroupBody({
                   disabled={isBlockedByPrecedingMove(move)}
                   title={
                     isBlockedByPrecedingMove(move)
-                      ? `「${move.requiredPrecedingMoveName}」の直後でないと選べません`
+                      ? `「${move.requiredPrecedingMoveStrength ?? ''}${move.requiredPrecedingMoveName}」の直後でないと選べません`
                       : undefined
                   }
                   onClick={() => handlePickMove(move)}
@@ -530,7 +561,9 @@ function SpecialMoveGroupBody({
 
       {pickingMove && (
         <>
-          {pickingMove.strengthMode !== 'level' && pickingMove.strengthMode !== 'none' && (
+          {pickingMove.strengthMode !== 'level' &&
+            pickingMove.strengthMode !== 'none' &&
+            pickingMove.strengthMode !== 'fixed' && (
             <fieldset style={styles.fieldset}>
               <legend style={styles.legend}>強度選択</legend>
               <div style={styles.buttonRow}>
@@ -604,6 +637,49 @@ function SpecialMoveGroupBody({
                     </option>
                   ))}
               </select>
+              {pickingMove.requiredPrecedingMoveName && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    直前の技に求める強度（任意。例: OD版の後にしか出せない技）:
+                  </span>
+                  <MovePill
+                    label="指定なし"
+                    active={!pickingMove.requiredPrecedingMoveStrength}
+                    onClick={() =>
+                      setMoveDefinitionRequiredPrecedingMoveStrength(characterId, pickingMove.id, undefined)
+                    }
+                  />
+                  {SPECIAL_MOVE_STRENGTHS.map((strength) => (
+                    <MovePill
+                      key={strength}
+                      label={strength}
+                      active={pickingMove.requiredPrecedingMoveStrength === strength}
+                      onClick={() =>
+                        setMoveDefinitionRequiredPrecedingMoveStrength(characterId, pickingMove.id, strength)
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+              {pickingMove.requiredPrecedingMoveName && (
+                <label
+                  style={{ ...styles.checkboxLabel, marginTop: 6 }}
+                  title="オンにすると、直前の技（上で選んだ技）は実戦では当てていない/派生のためだけに経由する技とみなし、ダメージ・Dゲージ・SAゲージの自動計算から直前ノードぶんを自動的に除外する（マノンのメダル切り替えのように、直前の技自体は別ヒットとして数えるべきでない技の場合に使う。空振り属性を手動で付けなくてよくなる）"
+                >
+                  <input
+                    type="checkbox"
+                    checked={pickingMove.excludesPrecedingMoveFromDamage ?? false}
+                    onChange={(event) =>
+                      setMoveDefinitionExcludesPrecedingMoveFromDamage(
+                        characterId,
+                        pickingMove.id,
+                        event.target.checked,
+                      )
+                    }
+                  />
+                  直前の技は経由のためだけで、ダメージ・ゲージ計算に含めない
+                </label>
+              )}
             </fieldset>
           )}
 
@@ -652,6 +728,32 @@ function SpecialMoveGroupBody({
                   />
                   強度ではなく、レベルで区別する技
                 </label>
+                <label style={styles.checkboxLabel}>
+                  <input
+                    type="radio"
+                    name={`strength-mode-${pickingMove.id}`}
+                    checked={pickingMove.strengthMode === 'fixed'}
+                    onChange={() => setMoveDefinitionStrengthMode(characterId, pickingMove.id, 'fixed')}
+                  />
+                  弱・中・強・ODのうち1つでしか出せない技（例: 強キックでしか出ない技）
+                </label>
+                {pickingMove.strengthMode === 'fixed' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingLeft: 22 }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>出せる強度:</span>
+                    <div style={styles.buttonRow}>
+                      {SPECIAL_MOVE_STRENGTHS.map((strength) => (
+                        <MovePill
+                          key={strength}
+                          label={strength}
+                          active={pickingMove.fixedStrength === strength}
+                          onClick={() =>
+                            setMoveDefinitionFixedStrength(characterId, pickingMove.id, strength)
+                          }
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </AccordionSection>
           )}

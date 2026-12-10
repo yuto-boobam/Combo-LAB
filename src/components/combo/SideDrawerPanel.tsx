@@ -1087,6 +1087,7 @@ function NodeEditor({
   const autoSaGaugeChange = calculateBranchSaGaugeChange(
     characterId,
     moveStatsDatabase,
+    moveList,
     root,
     selectedNode.id,
   );
@@ -1094,6 +1095,7 @@ function NodeEditor({
   const saGaugeBreakdown = calculateBranchSaGaugeBreakdown(
     characterId,
     moveStatsDatabase,
+    moveList,
     root,
     selectedNode.id,
   );
