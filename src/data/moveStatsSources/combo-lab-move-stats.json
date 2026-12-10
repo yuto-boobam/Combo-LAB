@@ -5334,7 +5334,7 @@
       "cancelableSuperArtNames": [
         "SA3"
       ],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "弱ランヴェルセ(メダルLv2)": {
       "isMultiHit": true,
@@ -5369,7 +5369,7 @@
       "cancelableSuperArtNames": [
         "SA3"
       ],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "弱ランヴェルセ(メダルLv3)": {
       "isMultiHit": true,
@@ -5404,7 +5404,7 @@
       "cancelableSuperArtNames": [
         "SA3"
       ],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "弱ランヴェルセ(メダルLv4)": {
       "isMultiHit": true,
@@ -5439,7 +5439,7 @@
       "cancelableSuperArtNames": [
         "SA3"
       ],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "弱ランヴェルセ(メダルLv5)": {
       "isMultiHit": true,
@@ -5474,7 +5474,7 @@
       "cancelableSuperArtNames": [
         "SA3"
       ],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "中ランヴェルセ(メダルLv1)": {
       "isMultiHit": true,
@@ -5509,7 +5509,7 @@
       "cancelableSuperArtNames": [
         "SA3"
       ],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "中ランヴェルセ(メダルLv2)": {
       "isMultiHit": true,
@@ -5544,7 +5544,7 @@
       "cancelableSuperArtNames": [
         "SA3"
       ],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "中ランヴェルセ(メダルLv3)": {
       "isMultiHit": true,
@@ -5579,7 +5579,7 @@
       "cancelableSuperArtNames": [
         "SA3"
       ],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "中ランヴェルセ(メダルLv4)": {
       "isMultiHit": true,
@@ -5614,7 +5614,7 @@
       "cancelableSuperArtNames": [
         "SA3"
       ],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "中ランヴェルセ(メダルLv5)": {
       "isMultiHit": true,
@@ -5649,7 +5649,7 @@
       "cancelableSuperArtNames": [
         "SA3"
       ],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "強ランヴェルセ(メダルLv1)": {
       "isMultiHit": true,
@@ -5684,7 +5684,7 @@
       "cancelableSuperArtNames": [
         "SA3"
       ],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "強ランヴェルセ(メダルLv2)": {
       "isMultiHit": true,
@@ -5719,7 +5719,7 @@
       "cancelableSuperArtNames": [
         "SA3"
       ],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "強ランヴェルセ(メダルLv3)": {
       "isMultiHit": true,
@@ -5754,7 +5754,7 @@
       "cancelableSuperArtNames": [
         "SA3"
       ],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "強ランヴェルセ(メダルLv4)": {
       "isMultiHit": true,
@@ -5789,7 +5789,7 @@
       "cancelableSuperArtNames": [
         "SA3"
       ],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "強ランヴェルセ(メダルLv5)": {
       "isMultiHit": true,
@@ -5824,7 +5824,7 @@
       "cancelableSuperArtNames": [
         "SA3"
       ],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "ODランヴェルセ(メダルLv1)": {
       "isMultiHit": true,
@@ -5855,7 +5855,7 @@
         }
       ],
       "cancelableSuperArtNames": [],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "ODランヴェルセ(メダルLv2)": {
       "isMultiHit": true,
@@ -5886,7 +5886,7 @@
         }
       ],
       "cancelableSuperArtNames": [],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "ODランヴェルセ(メダルLv3)": {
       "isMultiHit": true,
@@ -5917,7 +5917,7 @@
         }
       ],
       "cancelableSuperArtNames": [],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "ODランヴェルセ(メダルLv4)": {
       "isMultiHit": true,
@@ -5948,7 +5948,7 @@
         }
       ],
       "cancelableSuperArtNames": [],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     },
     "ODランヴェルセ(メダルLv5)": {
       "isMultiHit": true,
@@ -5979,7 +5979,7 @@
         }
       ],
       "cancelableSuperArtNames": [],
-      "sharesModifierAcrossHits": false
+      "sharesModifierAcrossHits": true
     }
   },
   "arjun": {
