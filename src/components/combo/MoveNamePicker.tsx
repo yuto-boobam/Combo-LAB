@@ -103,8 +103,77 @@ export function MoveNamePicker({
   const specialMoves = moveList.filter((move) => move.category === 'special');
   const superArtMoves = moveList.filter((move) => move.category === 'superArt');
 
+  // 「複数選択で束ねる」モード。SAの「SA1/SA2/SA3」束ね登録（SuperArtGroupBody参照）と
+  // 同じ「/」区切りの仕組みを、カテゴリを問わずどの技にも使えるようにする（分岐させる
+  // ほどではないが選択の猶予がある行動を1つのノードにまとめたい、という要望）。ONの間は
+  // 選んでもすぐには確定せず下の一覧に積み、「束ねて確定」を押した時に初めて「/」区切りの
+  // 1つの技名としてonChangeへ渡す（2026-11-05ユーザー要望）
+  const [isBundleMode, setIsBundleMode] = useState(false);
+  const [bundleDraft, setBundleDraft] = useState<string[]>([]);
+  const effectiveOnChange = isBundleMode
+    ? (name: string) => {
+        setBundleDraft((prev) => (prev.includes(name) ? prev : [...prev, name]));
+      }
+    : onChange;
+
   return (
     <div style={{ display: 'grid', gap: 8 }}>
+      <div style={{ display: 'grid', gap: 6 }}>
+        <label style={styles.checkboxLabel}>
+          <input
+            type="checkbox"
+            checked={isBundleMode}
+            onChange={(event) => {
+              setIsBundleMode(event.target.checked);
+              setBundleDraft([]);
+            }}
+          />
+          複数の選択を一つの表記に束ねる
+        </label>
+        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+          ※性能が同じ、またはどちらも置き攻め不可の場合のみ推奨
+        </div>
+
+        {isBundleMode && (
+          <div style={{ display: 'grid', gap: 6, padding: 8, borderRadius: 8, border: '1px dashed var(--border)' }}>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              下の一覧から続けて選べます。選んだ行動:
+            </div>
+            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+              {bundleDraft.length === 0 ? (
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>まだ選ばれていません</span>
+              ) : (
+                bundleDraft.map((name, index) => (
+                  <div key={`${name}-${index}`} style={styles.managedPillWrapper}>
+                    <MovePill label={name} active onClick={() => {}} />
+                    <button
+                      type="button"
+                      title="この行動を外す"
+                      style={styles.removeButton}
+                      onClick={() => setBundleDraft((prev) => prev.filter((_, i) => i !== index))}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={bundleDraft.length < 2}
+              onClick={() => {
+                onChange(bundleDraft.join('/'));
+                setBundleDraft([]);
+                setIsBundleMode(false);
+              }}
+            >
+              この{bundleDraft.length}件を束ねて確定
+            </button>
+          </div>
+        )}
+      </div>
+
       <AccordionSection
         title="通常技"
         icon="👊"
@@ -114,7 +183,7 @@ export function MoveNamePicker({
       >
         <div style={styles.buttonRow}>
           {NORMAL_MOVE_NAMES.map((name) => (
-            <MovePill key={name} label={name} active={value === name} onClick={() => onChange(name)} />
+            <MovePill key={name} label={name} active={value === name} onClick={() => effectiveOnChange(name)} />
           ))}
         </div>
 
@@ -125,7 +194,7 @@ export function MoveNamePicker({
             characterId={characterId}
             moves={uniqueMoves}
             value={value}
-            onChange={onChange}
+            onChange={effectiveOnChange}
           />
         </div>
       </AccordionSection>
@@ -141,7 +210,7 @@ export function MoveNamePicker({
           characterId={characterId}
           moves={specialMoves}
           value={value}
-          onChange={onChange}
+          onChange={effectiveOnChange}
           precedingMoveName={precedingMoveName}
           activeFinishingSpecialVariant={activeFinishingSpecialVariant}
         />
@@ -154,7 +223,12 @@ export function MoveNamePicker({
         isOpen={openSections.superArt}
         onToggle={() => toggleSection('superArt')}
       >
-        <SuperArtGroupBody characterId={characterId} moves={superArtMoves} value={value} onChange={onChange} />
+        <SuperArtGroupBody
+          characterId={characterId}
+          moves={superArtMoves}
+          value={value}
+          onChange={effectiveOnChange}
+        />
       </AccordionSection>
 
       <AccordionSection
@@ -166,7 +240,7 @@ export function MoveNamePicker({
       >
         <div style={styles.buttonRow}>
           {SYSTEM_MOVE_NAMES.map((name) => (
-            <MovePill key={name} label={name} active={value === name} onClick={() => onChange(name)} />
+            <MovePill key={name} label={name} active={value === name} onClick={() => effectiveOnChange(name)} />
           ))}
           <MovePill
             label="歩き"
@@ -175,7 +249,7 @@ export function MoveNamePicker({
             onClick={() => setIsWalkOpen((open) => !open)}
           />
         </div>
-        {isWalkOpen && <WalkPicker value={value} onChange={onChange} />}
+        {isWalkOpen && <WalkPicker value={value} onChange={effectiveOnChange} />}
       </AccordionSection>
     </div>
   );

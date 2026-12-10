@@ -142,6 +142,9 @@ function migrateComboBranchStats(stats: ComboBranchStats): ComboBranchStats {
     // ない）から始める
     isThrowRange?: boolean;
     canOkizeme?: boolean;
+    // 2026-11-05に廃止し、node.resolvedBundledMoveNameへ移した（normalizeMoveNode参照）。
+    // ここでは単に読み捨てて、返り値のbranchStatsに死んだフィールドとして残らないようにする
+    resolvedSuperArtName?: string | null;
   };
   const startingMoveNames = Array.isArray(legacy.startingMoveNames)
     ? stats.startingMoveNames
@@ -169,7 +172,7 @@ function migrateComboBranchStats(stats: ComboBranchStats): ComboBranchStats {
     };
   });
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- restから意図的に除外するためだけに分割代入
-  const { isThrowRange, canOkizeme, ...cleanStats } = legacy;
+  const { isThrowRange, canOkizeme, resolvedSuperArtName, ...cleanStats } = legacy;
   return {
     ...cleanStats,
     startingMoveNames,
@@ -247,6 +250,16 @@ function normalizeMoveNode(node: Partial<MoveNode>): MoveNode {
         .filter((chain) => chain.length > 0);
       return filtered.length > 0 ? filtered : undefined;
     })(),
+    // 2026-11-05に「束ねたノードで実際に使ったのはどれか」の記録先を、枝の終端限定の
+    // ComboBranchStats.resolvedSuperArtNameからノード自身のresolvedBundledMoveNameへ
+    // 移した際の移行措置。旧データ（branchStats.resolvedSuperArtNameに入ったまま）を
+    // 読み込んでも選択済みの内容が消えて見えないようにする
+    resolvedBundledMoveName:
+      typeof node.resolvedBundledMoveName === 'string'
+        ? node.resolvedBundledMoveName
+        : ((node.branchStats as { resolvedSuperArtName?: string | null } | null | undefined)
+            ?.resolvedSuperArtName ?? undefined),
+    bundleNote: typeof node.bundleNote === 'string' ? node.bundleNote : undefined,
   };
 }
 
@@ -977,6 +990,26 @@ export type AppState = {
 
   /** 「OD版はレベル+1相当の性能になる」技（イングリッドのビーム等）で、OD版を使ったかどうか */
   setNodeUsesOD: (characterId: string, treeId: string, nodeId: string, usesOD: boolean) => void;
+
+  /**
+   * moveNameが「弱K/中K」のように「/」区切りで複数の行動を束ねたノードで、実際に使った
+   * 1つを記録する。終端かどうかに関わらずノードならどこでも設定できる（types.tsの
+   * MoveNode.resolvedBundledMoveName参照）。nullで未選択に戻す
+   */
+  setNodeResolvedBundledMoveName: (
+    characterId: string,
+    treeId: string,
+    nodeId: string,
+    resolvedBundledMoveName: string | null,
+  ) => void;
+
+  /** moveNameを「/」区切りで束ねた理由のメモ（types.tsのMoveNode.bundleNote参照）。nullで未入力に戻す */
+  setNodeBundleNote: (
+    characterId: string,
+    treeId: string,
+    nodeId: string,
+    bundleNote: string | null,
+  ) => void;
 
   /**
    * 複数ヒット技で実際に当たった段番号の一覧（1始まり）を丸ごと差し替える。
@@ -1973,6 +2006,28 @@ export const useAppStore = create<AppState>()(
         set((state) => ({
           characters: updateComboTreeRoot(state.characters, characterId, treeId, (root) =>
             mapMoveNode(root, nodeId, (node) => ({ ...node, usesOD: usesOD ? true : undefined })),
+          ),
+        }));
+      },
+
+      setNodeResolvedBundledMoveName: (characterId, treeId, nodeId, resolvedBundledMoveName) => {
+        set((state) => ({
+          characters: updateComboTreeRoot(state.characters, characterId, treeId, (root) =>
+            mapMoveNode(root, nodeId, (node) => ({
+              ...node,
+              resolvedBundledMoveName: resolvedBundledMoveName ?? undefined,
+            })),
+          ),
+        }));
+      },
+
+      setNodeBundleNote: (characterId, treeId, nodeId, bundleNote) => {
+        set((state) => ({
+          characters: updateComboTreeRoot(state.characters, characterId, treeId, (root) =>
+            mapMoveNode(root, nodeId, (node) => ({
+              ...node,
+              bundleNote: bundleNote ?? undefined,
+            })),
           ),
         }));
       },

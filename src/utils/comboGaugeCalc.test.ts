@@ -50,7 +50,6 @@ function makeBranchStats(overrides: Partial<ComboBranchStats> = {}): ComboBranch
     isRushStart: false,
     usesCA: false,
     finishingSpecialVariant: null,
-    resolvedSuperArtName: null,
     finishingMoveOptions: [],
     startingMoveNames: null,
     startingMoveCancelHitIndex: null,
@@ -201,8 +200,8 @@ describe('calculateBranchOpponentDGaugeChip', () => {
     ).toBe(2000);
   });
 
-  it('「SA1/SA2」のように束ねたノードも、resolvedSuperArtNameで解決した後はSAとして扱われる（2026-10-16回帰）', () => {
-    const sa = makeNode('sa', 'SA1/SA2', { branchStats: makeBranchStats({ resolvedSuperArtName: 'SA1' }) });
+  it('「SA1/SA2」のように束ねたノードも、resolvedBundledMoveNameで解決した後はSAとして扱われる（2026-10-16回帰）', () => {
+    const sa = makeNode('sa', 'SA1/SA2', { resolvedBundledMoveName: 'SA1' });
     const starter = makeNode('starter', '強P', { children: [sa] });
 
     const moveStatsDatabase: MoveStatsDatabase = {
@@ -1619,13 +1618,11 @@ describe('branchStats.usesCAによる参照キーの切り替え（SA3は体力2
   });
 });
 
-describe('branchStats.resolvedSuperArtNameによる参照キーの切り替え（「SA1/SA2/SA3」のように束ねたノードは末端で1つ選ぶ）', () => {
+describe('node.resolvedBundledMoveNameによる参照キーの切り替え（「SA1/SA2/SA3」のように束ねたノードは実際に使った1つを選ぶ）', () => {
   const moveList: MoveDefinition[] = [makeMove('強P', 'normal'), makeMove('SA1/SA2/SA3', 'superArt')];
 
-  it('resolvedSuperArtNameで選んだ技の登録済みデータを参照する', () => {
-    const sa = makeNode('sa', 'SA1/SA2/SA3', {
-      branchStats: makeBranchStats({ resolvedSuperArtName: 'SA2' }),
-    });
+  it('resolvedBundledMoveNameで選んだ技の登録済みデータを参照する', () => {
+    const sa = makeNode('sa', 'SA1/SA2/SA3', { resolvedBundledMoveName: 'SA2' });
     const starter = makeNode('starter', '強P', { children: [sa] });
 
     const moveStatsDatabase: MoveStatsDatabase = {
@@ -1640,9 +1637,10 @@ describe('branchStats.resolvedSuperArtNameによる参照キーの切り替え�
     expect(calculateBranchDamage('ryu', moveStatsDatabase, moveList, starter, 'sa')).toBe(3900);
   });
 
-  it('resolvedSuperArtNameで選んだ技が特殊性能あり(Lv.等)の場合、finishingSpecialVariantと合成したキーを参照する（束ねたままだと存在しないキーになるバグの回帰）', () => {
+  it('resolvedBundledMoveNameで選んだ技が特殊性能あり(Lv.等)の場合、finishingSpecialVariantと合成したキーを参照する（束ねたままだと存在しないキーになるバグの回帰）', () => {
     const sa = makeNode('sa', 'SA1/SA2/SA3', {
-      branchStats: makeBranchStats({ resolvedSuperArtName: 'SA2', finishingSpecialVariant: 'SA2|Lv. 1' }),
+      resolvedBundledMoveName: 'SA2',
+      branchStats: makeBranchStats({ finishingSpecialVariant: 'SA2|Lv. 1' }),
     });
     const starter = makeNode('starter', '強P', { children: [sa] });
 
@@ -1658,7 +1656,7 @@ describe('branchStats.resolvedSuperArtNameによる参照キーの切り替え�
     expect(calculateBranchDamage('ryu', moveStatsDatabase, moveList, starter, 'sa')).toBe(3700);
   });
 
-  it('まだ選んでいない（resolvedSuperArtNameがnull）間は、束ねた文字列のまま＝技データ未登録扱いになる', () => {
+  it('まだ選んでいない（resolvedBundledMoveNameがnull）間は、束ねた文字列のまま＝技データ未登録扱いになる', () => {
     const sa = makeNode('sa', 'SA1/SA2/SA3', { branchStats: makeBranchStats() });
     const starter = makeNode('starter', '強P', { children: [sa] });
 
@@ -1675,8 +1673,8 @@ describe('branchStats.resolvedSuperArtNameによる参照キーの切り替え�
     expect(calculateBranchDamage('ryu', moveStatsDatabase, moveList, starter, 'sa')).toBe(900);
   });
 
-  it('「/」を含まない通常のノードは、resolvedSuperArtNameが設定されていても無視される', () => {
-    const sa1 = makeNode('sa1', 'SA1', { branchStats: makeBranchStats({ resolvedSuperArtName: 'SA3' }) });
+  it('「/」を含まない通常のノードは、resolvedBundledMoveNameが設定されていても無視される', () => {
+    const sa1 = makeNode('sa1', 'SA1', { resolvedBundledMoveName: 'SA3' });
     const starter = makeNode('starter', '強P', { children: [sa1] });
 
     const moveStatsDatabase: MoveStatsDatabase = {

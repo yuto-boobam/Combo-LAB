@@ -31,7 +31,6 @@ function makeStats(overrides: Partial<ComboBranchStats> = {}): ComboBranchStats 
     isRushStart: false,
     usesCA: false,
     finishingSpecialVariant: null,
-    resolvedSuperArtName: null,
     finishingMoveOptions: [],
     startingMoveNames: null,
     startingMoveCancelHitIndex: null,

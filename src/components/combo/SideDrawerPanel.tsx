@@ -659,15 +659,15 @@ const SPECIAL_MOVE_STRENGTH_PREFIXES: (MoveStrength | '')[] = ['弱', '中', '�
 // 不具合の修正）。必殺技は強度ごとに選択肢（specialVariantsByStrength）が異なりうるため、
 // SAのフラットなspecialVariantOptionsとは別に、一致した強度の選択肢を引く。
 // 「SA1/SA2/SA3」のように「/」区切りで複数のSAを束ねたノードでは、束ねた文字列ではなく
-// branchStats.resolvedSuperArtName（末端で実際に選んだ1つ）を基準に判定する。選ぶ前は
+// node.resolvedBundledMoveName（実際に選んだ1つ）を基準に判定する。選ぶ前は
 // 対象のSAがまだ定まらないためnull（2026-10-16ユーザー指摘：束ねたノードで特殊性能Lv.を
 // 選べないとCA同様のバグになる）
 function findFinishingSuperArtMove(
   moveList: MoveDefinition[],
-  node: Pick<MoveNode, 'moveName' | 'branchStats'>,
+  node: Pick<MoveNode, 'moveName' | 'resolvedBundledMoveName'>,
 ): { name: string; specialVariantOptions: string[] } | null {
   const moveName = node.moveName.includes('/')
-    ? (node.branchStats?.resolvedSuperArtName ?? null)
+    ? (node.resolvedBundledMoveName ?? null)
     : node.moveName;
   if (moveName === null) return null;
 
@@ -1021,6 +1021,8 @@ function NodeEditor({
   const setNodeAttributes = useAppStore((state) => state.setNodeAttributes);
   const setNodeBranchStats = useAppStore((state) => state.setNodeBranchStats);
   const setNodeUsesOD = useAppStore((state) => state.setNodeUsesOD);
+  const setNodeResolvedBundledMoveName = useAppStore((state) => state.setNodeResolvedBundledMoveName);
+  const setNodeBundleNote = useAppStore((state) => state.setNodeBundleNote);
   const setNodeHitIndices = useAppStore((state) => state.setNodeHitIndices);
   const moveNode = useAppStore((state) => state.moveNode);
   const setNodeRecordsBranchStats = useAppStore((state) => state.setNodeRecordsBranchStats);
@@ -1378,6 +1380,51 @@ function NodeEditor({
             この技名に変更する
           </button>
 
+          {/* 「弱K/中K」のように「/」区切りで複数の行動を束ねたノード（MoveNamePicker.tsxの
+              「複数選択で束ねる」モード参照）では、分岐させるほどではなくても、ダメージ等の
+              自動計算のために実際に使った1つをここで選べるようにする。終端かどうかに関わらず
+              常にここに出す（以前は枝の終端限定だったが、途中のノードでも使いたいという
+              要望を受けて2026-11-05に変更。技名を選んだ直後、束ねて確定する前の
+              editedMoveNameではなく、既にノードへ確定済みのselectedNode.moveNameを見る） */}
+          {selectedNode.moveName.includes('/') && (
+            <div style={styles.fieldLabel}>
+              実際に使った行動
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                {selectedNode.moveName.split('/').map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() =>
+                      setNodeResolvedBundledMoveName(characterId, treeId, selectedNode.id, option)
+                    }
+                    style={bundledMoveToggleButtonStyle(selectedNode.resolvedBundledMoveName === option)}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 「性能が同じ場合のみ束ねるべき」という運用ルールには強制力が無いため、束ねた
+              本人が判断の根拠を書き残せるようにする。ノード全体のホバーでも見える
+              （MoveNodeCircle.tsx参照）（2026-11-05ユーザー要望） */}
+          {selectedNode.moveName.includes('/') && (
+            <label style={styles.fieldLabel}>
+              束ねた理由（任意）
+              <textarea
+                className="input-field"
+                style={{ resize: 'vertical', fontFamily: 'inherit' }}
+                rows={2}
+                placeholder="性能が同じ／どちらも置き攻め不可 など"
+                value={selectedNode.bundleNote ?? ''}
+                onChange={(event) =>
+                  setNodeBundleNote(characterId, treeId, selectedNode.id, event.target.value)
+                }
+              />
+            </label>
+          )}
+
           <div style={styles.sectionDivider} />
           <div style={styles.fieldLabel}>属性</div>
 
@@ -1572,6 +1619,20 @@ function NodeEditor({
       </AccordionSection>
     </>
   );
+}
+
+// 「実際に使った行動」のピル（BranchStatsEditor.tsxの旧caToggleButtonStyleと同じ見た目に揃える）
+function bundledMoveToggleButtonStyle(active: boolean): CSSProperties {
+  return {
+    padding: '4px 10px',
+    borderRadius: 8,
+    border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
+    background: active ? 'var(--accent)' : 'var(--bg-elevated)',
+    color: active ? '#fff' : 'var(--text-secondary)',
+    fontSize: 11,
+    fontWeight: 800,
+    cursor: 'pointer',
+  };
 }
 
 const styles: Record<string, CSSProperties> = {

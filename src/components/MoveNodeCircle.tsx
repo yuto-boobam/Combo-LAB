@@ -288,6 +288,12 @@ export function MoveNodeCircle({
 
   const displayLabel = displayLabelOverride ?? resolveDisplayLabel(node);
 
+  // ホバーで見せる注記。specialNote（ディレイ/状況限で共用）に加え、moveNameを「/」で
+  // 束ねたノードならbundleNote（束ねた理由）も続けて表示する（2026-11-05ユーザー要望）
+  const hoverNote = [node.specialNote, node.moveName.includes('/') ? node.bundleNote : null]
+    .filter((text): text is string => Boolean(text))
+    .join('\n');
+
   const isPicked = isCopyAnchor || isCopySelected || isGroupAnchor || isGroupSelected;
   // 他のノードをドラッグ中、自分の上にカーソルが重なっているか、重なっているなら
   // 子として追加('child')・直前/直後に兄弟として挿入('before'/'after')のどれを指しているか。
@@ -314,11 +320,11 @@ export function MoveNodeCircle({
   return (
     <div
       id={`node-${node.id}`}
-      // specialNote（詳細記入。ディレイ/状況限で共用）は、技名などの他の要素にカーソルが
-      // 乗っていない間はこのノード全体のホバーで見せる（チュートリアル用ノードは別途
-      // 常時テキストでも表示するため、内容は重複するが実害はない。2026-10-13ユーザー要望：
-      // ディレイに限らず、詳細記入の内容を常にホバーで見られるようにしたい）
-      title={node.specialNote || undefined}
+      // specialNote（詳細記入。ディレイ/状況限で共用）とbundleNote（束ねた理由）は、技名などの
+      // 他の要素にカーソルが乗っていない間はこのノード全体のホバーで見せる（チュートリアル用
+      // ノードは別途常時テキストでも表示するため、内容は重複するが実害はない。2026-10-13
+      // ユーザー要望：ディレイに限らず、詳細記入の内容を常にホバーで見られるようにしたい）
+      title={hoverNote || undefined}
       onMouseDown={(event) => {
         if (isRoot || readOnly || isDisabledMode) return;
         onDragMouseDown?.(event);

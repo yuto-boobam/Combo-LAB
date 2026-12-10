@@ -408,17 +408,18 @@ function applyCriticalArtLookup(node: MoveNode, name: string): string {
 }
 
 /**
- * moveNameが「SA1/SA2/SA3」のように「/」区切りで複数のSAを束ねたノードの技データ参照キーを、
- * 実際に使った1つ（branchStats.resolvedSuperArtName）へ差し替える。SAはどれを使っても
- * その後の経路が変わらないことが多いため、SA1本ずつに分岐させず1つのノードへまとめて
- * 登録できるようにした（MoveNamePicker.tsxのSA欄・複数選択UI参照。2026-10-16ユーザー要望：
- * 「SAの欄で複数同時に選択できるようにしたい...最終的にどのSAを利用したのかは末端ノードにて
- * 選択する」）。まだ選んでいない（null）間は束ねた文字列のまま返す＝技データが見つからず
+ * moveNameが「SA1/SA2/SA3」「弱K/中K」のように「/」区切りで複数の行動を束ねたノード
+ * （わざわざ枝を分岐させるほどではない、選択の猶予がある行動）の技データ参照キーを、
+ * 実際に使った1つ（node.resolvedBundledMoveName）へ差し替える。束ねて1つのノードへ
+ * まとめて登録できるようにした（MoveNamePicker.tsxの「複数選択で束ねる」モード参照。
+ * 2026-10-16ユーザー要望のSA束ね登録を、2026-11-05ユーザー要望で全カテゴリへ一般化し、
+ * 解決結果も枝の終端限定(旧ComboBranchStats.resolvedSuperArtName)からノード自身へ
+ * 移した）。まだ選んでいない（null）間は束ねた文字列のまま返す＝技データが見つからず
  * 自動計算欄は空欄になる（他の未選択ケースと同じ扱い）
  */
-function applyMultiSuperArtLookup(node: MoveNode, name: string): string {
+function applyBundledMoveLookup(node: MoveNode, name: string): string {
   if (!name.includes('/')) return name;
-  return node.branchStats?.resolvedSuperArtName ?? name;
+  return node.resolvedBundledMoveName ?? name;
 }
 
 /**
@@ -426,7 +427,7 @@ function applyMultiSuperArtLookup(node: MoveNode, name: string): string {
  * `branchStats.finishingSpecialVariant`を持っていれば、ノード自体は特殊性能を選ばず
  * 技名だけ（例:「SA1」）で置かれているだけなので、実際に使った特殊性能を合成したキー
  * （例:「SA1(Lv. 1)」）を使う。それ以外は従来通りnode.moveNameそのまま。
- * さらに、「SA1/SA2/SA3」のような束ねたSAノードはapplyMultiSuperArtLookupで実際に使った
+ * さらに、「SA1/SA2/SA3」のような束ねたノードはapplyBundledMoveLookupで実際に使った
  * 1つの技名へ先に差し替えてから特殊性能を合成する（束ねたままだと`SA1/SA2/SA3(Lv. 1)`の
  * ような存在しないキーになってしまうため。2026-10-16ユーザー指摘：束ねたノードでも
  * Lv.等の特殊性能を選べないとバグの原因になる）。usesCAが付いたSA3ノードは
@@ -434,7 +435,7 @@ function applyMultiSuperArtLookup(node: MoveNode, name: string): string {
  * OD版専用のキーへ、それぞれ差し替える
  */
 export function lookupMoveName(node: MoveNode, isTargetNode: boolean): string {
-  const resolvedMoveName = applyMultiSuperArtLookup(node, node.moveName);
+  const resolvedMoveName = applyBundledMoveLookup(node, node.moveName);
   const variant = isTargetNode ? node.branchStats?.finishingSpecialVariant : null;
   const baseName = variant ? `${resolvedMoveName}(${variant})` : resolvedMoveName;
   return applyOdVariantLookup(node, applyCriticalArtLookup(node, baseName));
@@ -445,12 +446,12 @@ export function lookupMoveName(node: MoveNode, isTargetNode: boolean): string {
  * 「素の技名」を返す。moveListに登録されているSAのMoveDefinition.nameは特殊性能を含まない
  * 素の名前（例:「SA1」）なので、ノードのmoveNameが`SA1(Lv. 1)`のように特殊性能込みで
  * 確定している場合でも正しくSAとして検出できるようにする。「SA1/SA2/SA3」のように束ねた
- * ノードは、先にapplyMultiSuperArtLookupで実際に使った1つへ解決してから判定する
+ * ノードは、先にapplyBundledMoveLookupで実際に使った1つへ解決してから判定する
  * （2026-10-16ユーザー指摘：束ねたノードがSA判定から漏れ、パニッシュカウンター時の
  * Dゲージ削り等が計算されなくなるバグの修正）
  */
 function baseMoveName(node: MoveNode): string {
-  const resolved = applyMultiSuperArtLookup(node, node.moveName);
+  const resolved = applyBundledMoveLookup(node, node.moveName);
   const parenIndex = resolved.indexOf('(');
   return parenIndex === -1 ? resolved : resolved.slice(0, parenIndex);
 }
